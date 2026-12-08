@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The plan template's file name; never listed as a plan.
 pub const TEMPLATE_FILE: &str = "TEMPLATE.md";
@@ -20,23 +20,31 @@ pub struct Plan {
 }
 
 /// Plan frontmatter. Every field is optional so a half-written plan still loads.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Meta {
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
+    pub created: Option<String>,
+    #[serde(default)]
     pub updated: Option<String>,
+    #[serde(default)]
+    pub task: Option<String>,
     #[serde(default)]
     pub repos: Option<Vec<PlanRepo>>,
 }
 
 /// One entry in a plan's `repos:` block.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct PlanRepo {
+    #[serde(default)]
+    pub repo: Option<String>,
     #[serde(default)]
     pub branch: Option<String>,
     #[serde(default)]
     pub worktree: Option<String>,
+    #[serde(default)]
+    pub pr: Option<String>,
 }
 
 impl Plan {

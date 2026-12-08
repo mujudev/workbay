@@ -274,6 +274,7 @@ Arguments:
 
 Options:
   -C <DIR>    Run as if wb was started in DIR
+      --json  Print JSON instead of a table
   -h, --help  Print help
 
 $ wb plan new --help
@@ -301,6 +302,7 @@ Usage: wb plan list [OPTIONS]
 Options:
       --all   Include done and abandoned plans
   -C <DIR>    Run as if wb was started in DIR
+      --json  Print JSON (with each plan's frontmatter) instead of a table
   -h, --help  Print help
 
 $ wb backup --help

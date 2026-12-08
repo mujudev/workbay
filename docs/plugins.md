@@ -34,6 +34,8 @@ Read what you need from the files: `workbay.toml` for the repos, `notes/plans/` 
 ```sh
 wb status --json --offline   # every clone and worktree, with branch, changes, and owning plan
 wb repo ls --json            # the repos in workbay.toml, and whether each is cloned
+wb worktree ls --json        # every worktree, with its branch and owning plan
+wb plan ls --all --json      # every plan, with its frontmatter
 ```
 
 `wb` prints data to stdout and messages to stderr, so a plugin can capture one without the other.

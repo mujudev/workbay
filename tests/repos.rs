@@ -62,6 +62,22 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
         .assert()
         .success()
         .stdout(contains("tester/fix-login"));
+    let output = env
+        .wb(&root)
+        .args(["worktree", "ls", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        rows,
+        serde_json::json!([{
+            "repo": "app",
+            "branch": "tester/fix-login",
+            "path": "worktrees/app/fix-login",
+            "plan": null
+        }])
+    );
 }
 
 #[test]
@@ -363,6 +379,26 @@ fn plans_are_created_from_the_template_and_listed() {
     let text = read(&plan);
     assert!(text.contains("task: https://tracker.example/T-9"));
     assert!(!text.contains("YYYY-MM-DD"));
+
+    let output = env
+        .wb(&root)
+        .args(["plan", "ls", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let plans: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let plan = &plans.as_array().unwrap()[0];
+    assert!(
+        plan["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("ship-the-thing.md"),
+        "{plan}"
+    );
+    assert_eq!(plan["title"], "Ship the thing!");
+    assert_eq!(plan["status"], "draft");
+    assert_eq!(plan["task"], "https://tracker.example/T-9");
+    assert_eq!(plan["problem"], serde_json::Value::Null);
     env.wb(&root)
         .args(["plan", "new", "Ship the thing!"])
         .assert()

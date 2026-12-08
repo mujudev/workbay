@@ -94,8 +94,8 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why`. |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
 | `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--pr <n>`, `--base <ref>`, `--install`. |
-| `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees; remove one (refuses with uncommitted or unpushed work unless `--force`). |
-| `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans. |
+| `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |
+| `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans (`--all`, `--json`). |
 | `wb backup` | Push the workspace; the first time, create a private GitHub repo for it. |
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
 | `wb config`, `wb template` | Show and edit your config; list, inspect, create, and eject templates. |

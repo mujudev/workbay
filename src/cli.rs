@@ -309,6 +309,9 @@ pub enum WorktreeCommand {
     List {
         /// Only this repo.
         repo: Option<String>,
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -355,6 +358,9 @@ pub enum PlanCommand {
         /// Include done and abandoned plans.
         #[arg(long)]
         all: bool,
+        /// Print JSON (with each plan's frontmatter) instead of a table.
+        #[arg(long)]
+        json: bool,
     },
 }
 

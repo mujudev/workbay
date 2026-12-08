@@ -6,6 +6,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use serde::Serialize;
 
 use crate::cli::{WorktreeCommand, WorktreeNewArgs};
 use crate::config::{Config, InstallMode};
@@ -23,7 +24,7 @@ pub fn run(command: &WorktreeCommand) -> Result<()> {
             worktree,
             force,
         } => remove(&workspace, repo, worktree, *force),
-        WorktreeCommand::List { repo } => list(&workspace, repo.as_deref()),
+        WorktreeCommand::List { repo, json } => list(&workspace, repo.as_deref(), *json),
     }
 }
 
@@ -357,7 +358,15 @@ fn is_within(path: &Path, dir: &Path) -> bool {
     }
 }
 
-fn list(workspace: &Workspace, repo: Option<&str>) -> Result<()> {
+#[derive(Serialize)]
+struct Listed {
+    repo: String,
+    branch: Option<String>,
+    path: String,
+    plan: Option<String>,
+}
+
+fn list(workspace: &Workspace, repo: Option<&str>, json: bool) -> Result<()> {
     let repos = match repo {
         Some(repo) => {
             workspace.require_clone(repo)?;
@@ -366,23 +375,40 @@ fn list(workspace: &Workspace, repo: Option<&str>) -> Result<()> {
         None => workspace.cloned_repos()?,
     };
     let plans = plans::load_all(&workspace.plans_dir())?;
-    let mut rows = Vec::new();
+    let mut listed = Vec::new();
     for repo in &repos {
         for worktree in git::worktrees(&workspace.repo_dir(repo))?
             .into_iter()
             .skip(1)
         {
-            let relative = workspace.relative(&worktree.path);
-            let plan = plans::owner(&plans, &relative, worktree.branch.as_deref())
-                .unwrap_or_else(|| "-".to_owned());
-            let branch = worktree.branch.unwrap_or_else(|| "(detached)".to_owned());
-            rows.push(vec![repo.clone(), branch, relative, plan]);
+            let path = workspace.relative(&worktree.path);
+            listed.push(Listed {
+                repo: repo.clone(),
+                plan: plans::owner(&plans, &path, worktree.branch.as_deref()),
+                branch: worktree.branch,
+                path,
+            });
         }
     }
-    if rows.is_empty() {
+    if json {
+        println!("{}", serde_json::to_string_pretty(&listed)?);
+        return Ok(());
+    }
+    if listed.is_empty() {
         ui::note("no worktrees yet; create one with `wb worktree new <repo> <topic>`");
         return Ok(());
     }
+    let rows: Vec<Vec<String>> = listed
+        .into_iter()
+        .map(|row| {
+            vec![
+                row.repo,
+                row.branch.unwrap_or_else(|| "(detached)".to_owned()),
+                row.path,
+                row.plan.unwrap_or_else(|| "-".to_owned()),
+            ]
+        })
+        .collect();
     anstream::print!("{}", ui::table(&["REPO", "BRANCH", "PATH", "PLAN"], &rows));
     Ok(())
 }
