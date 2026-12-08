@@ -1,4 +1,4 @@
-//! `wb wt`: worktrees, one per task, under `worktrees/<repo>/<slug>/`.
+//! `wb worktree`: worktrees, one per task, under `worktrees/<repo>/<slug>/`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,27 +7,27 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 
-use crate::cli::{WtCommand, WtNewArgs};
+use crate::cli::{WorktreeCommand, WorktreeNewArgs};
 use crate::config::{Config, InstallMode};
 use crate::git::Checkout;
 use crate::state::State;
 use crate::workspace::Workspace;
 use crate::{config, git, github, hooks, plans, process, shell, ui, workspace};
 
-pub fn run(command: &WtCommand) -> Result<()> {
+pub fn run(command: &WorktreeCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
     match command {
-        WtCommand::New(args) => new(&workspace, args),
-        WtCommand::Remove {
+        WorktreeCommand::New(args) => new(&workspace, args),
+        WorktreeCommand::Remove {
             repo,
             worktree,
             force,
         } => remove(&workspace, repo, worktree, *force),
-        WtCommand::List { repo } => list(&workspace, repo.as_deref()),
+        WorktreeCommand::List { repo } => list(&workspace, repo.as_deref()),
     }
 }
 
-fn new(workspace: &Workspace, args: &WtNewArgs) -> Result<()> {
+fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     let config = Config::load()?;
     let main = workspace.require_clone(&args.repo)?;
     // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
@@ -248,7 +248,7 @@ fn find_files(
     Ok(())
 }
 
-fn install_dependencies(worktree: &Path, config: &Config, args: &WtNewArgs) -> Result<()> {
+fn install_dependencies(worktree: &Path, config: &Config, args: &WorktreeNewArgs) -> Result<()> {
     let Some(command) = config.install_command(worktree) else {
         return Ok(());
     };
@@ -291,7 +291,9 @@ fn remove(workspace: &Workspace, repo: &str, target: &str, force: bool) -> Resul
             .skip(1)
             .find(|worktree| worktree.branch.as_deref() == Some(target))
             .map(|worktree| worktree.path)
-            .with_context(|| format!("no worktree '{target}' for {repo} (see `wb wt ls {repo}`)"))?
+            .with_context(|| {
+                format!("no worktree '{target}' for {repo} (see `wb worktree ls {repo}`)")
+            })?
     };
     if same_path(&path, &main) {
         bail!("refusing to remove the main clone of {repo}");
@@ -378,7 +380,7 @@ fn list(workspace: &Workspace, repo: Option<&str>) -> Result<()> {
         }
     }
     if rows.is_empty() {
-        ui::note("no worktrees yet; create one with `wb wt new <repo> <topic>`");
+        ui::note("no worktrees yet; create one with `wb worktree new <repo> <topic>`");
         return Ok(());
     }
     anstream::print!("{}", ui::table(&["REPO", "BRANCH", "PATH", "PLAN"], &rows));

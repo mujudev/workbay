@@ -28,7 +28,7 @@ fn workspace_with_worktree(env: &Env) -> PathBuf {
     fs::write(root.join("repos/app/.env"), "SECRET=1\n").unwrap();
     fs::write(root.join("repos/app/.env.example"), "SECRET=\n").unwrap();
     env.wb(&root)
-        .args(["wt", "new", "app", "fix-login"])
+        .args(["worktree", "new", "app", "fix-login"])
         .assert()
         .success()
         .stdout(contains("worktrees/app/fix-login"))
@@ -56,6 +56,7 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
         !worktree.join(".env.example").exists(),
         "copied a file git doesn't ignore"
     );
+    // `wt` is an alias for `worktree`.
     env.wb(&root)
         .args(["wt", "ls"])
         .assert()
@@ -115,7 +116,7 @@ fn removing_worktrees_and_repos_refuses_to_lose_work() {
 
     fs::write(worktree.join("scratch.txt"), "wip\n").unwrap();
     env.wb(&root)
-        .args(["wt", "rm", "app", "fix-login"])
+        .args(["worktree", "rm", "app", "fix-login"])
         .assert()
         .failure()
         .stderr(contains("1 uncommitted change(s)"));
@@ -124,12 +125,12 @@ fn removing_worktrees_and_repos_refuses_to_lose_work() {
     env.git(&worktree, &["commit", "-qam", "local work"]);
     // By branch name this time.
     env.wb(&root)
-        .args(["wt", "rm", "app", "tester/fix-login"])
+        .args(["worktree", "rm", "app", "tester/fix-login"])
         .assert()
         .failure()
         .stderr(contains("not on any remote"));
     env.wb(&root)
-        .args(["wt", "rm", "app", "tester/fix-login", "--force"])
+        .args(["worktree", "rm", "app", "tester/fix-login", "--force"])
         .assert()
         .success()
         .stderr(contains("kept local branch tester/fix-login"));
@@ -165,7 +166,7 @@ fn existing_remote_branches_are_tracked_without_a_prefix() {
         .assert()
         .success();
     env.wb(&root)
-        .args(["wt", "new", "app", "feature/x"])
+        .args(["worktree", "new", "app", "feature/x"])
         .assert()
         .success()
         .stdout(contains("worktrees/app/feature-x"));
@@ -180,7 +181,7 @@ fn existing_remote_branches_are_tracked_without_a_prefix() {
         "origin/feature/x"
     );
     env.wb(&root)
-        .args(["wt", "new", "app", "feature/x"])
+        .args(["worktree", "new", "app", "feature/x"])
         .assert()
         .failure()
         .stderr(contains("already exists"));
@@ -202,7 +203,7 @@ fn worktree_install_commands_follow_config_and_flags() {
         .success();
 
     env.wb(&root)
-        .args(["wt", "new", "app", "one"])
+        .args(["worktree", "new", "app", "one"])
         .assert()
         .success()
         .stderr(contains(
@@ -211,7 +212,7 @@ fn worktree_install_commands_follow_config_and_flags() {
     assert!(!root.join("worktrees/app/one/installed.txt").exists());
 
     env.wb(&root)
-        .args(["wt", "new", "app", "two", "--install"])
+        .args(["worktree", "new", "app", "two", "--install"])
         .assert()
         .success();
     assert_eq!(
@@ -230,7 +231,7 @@ fn pr_worktrees_need_gh() {
         .assert()
         .success();
     env.wb(&root)
-        .args(["wt", "new", "app", "--pr", "7"])
+        .args(["worktree", "new", "app", "--pr", "7"])
         .assert()
         .failure()
         .stderr(contains("needs the GitHub CLI"));
@@ -280,9 +281,9 @@ fn repo_names_cant_reach_outside_repos() {
     for args in [
         &["repo", "rm", "../../victim"][..],
         &["repo", "rm", "..", "--force"],
-        &["wt", "new", "..", "topic"],
-        &["wt", "ls", ".."],
-        &["wt", "rm", "..", "topic"],
+        &["worktree", "new", "..", "topic"],
+        &["worktree", "ls", ".."],
+        &["worktree", "rm", "..", "topic"],
     ] {
         env.wb(&root)
             .args(args)
@@ -562,7 +563,7 @@ fn copied_env_files_never_go_through_symlinks() {
         .success();
     fs::write(root.join("repos/app/config/.env"), "SECRET=1\n").unwrap();
     env.wb(&root)
-        .args(["wt", "new", "app", "evil"])
+        .args(["worktree", "new", "app", "evil"])
         .assert()
         .success()
         .stderr(contains("didn't copy config/.env"));
@@ -581,7 +582,7 @@ fn new_worktrees_start_from_the_last_fetch_when_fetching_fails() {
     fs::rename(&upstream, env.path().join("moved.git")).unwrap();
 
     env.wb(&root)
-        .args(["wt", "new", "app", "offline"])
+        .args(["worktree", "new", "app", "offline"])
         .assert()
         .success()
         .stderr(contains("couldn't fetch app"))

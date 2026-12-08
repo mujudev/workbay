@@ -64,7 +64,7 @@ fn tools(report: &mut Report) {
     if !github::is_available() {
         report.check(
             Check::Warn,
-            "gh isn't installed: PR status, `wb wt new --pr`, and `wb backup` need it (https://cli.github.com)",
+            "gh isn't installed: PR status, `wb worktree new --pr`, and `wb backup` need it (https://cli.github.com)",
         );
     } else if !github::is_authenticated() {
         report.check(Check::Warn, "gh isn't logged in: run `gh auth login`");

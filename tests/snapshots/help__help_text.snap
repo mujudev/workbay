@@ -14,7 +14,7 @@ Commands:
   brief        Print a short offline snapshot of the workspace, for agent session-start hooks
   sync         Clone missing repos, then fetch and fast-forward the rest
   repo         Add, list, or remove the repos the workspace uses
-  wt           Create, list, or remove worktrees (one per task) [alias: worktree]
+  worktree     Create, list, or remove worktrees (one per task) [alias: wt]
   plan         Create or list plans in notes/plans/
   backup       Push the workspace to its remote, creating a private GitHub repo the first time
   cd           Print a path in the workspace; with shell integration, change to it
@@ -32,10 +32,10 @@ Options:
   -V, --version  Print version
 
 Get started:
-  wb init my-project        create a workspace in ./my-project
-  wb repo add <url>         clone a repo into it
-  wb wt new <repo> <topic>  start a task in its own worktree
-  wb status                 see every clone, worktree, PR, and owning plan
+  wb init my-project              create a workspace in ./my-project
+  wb repo add <url>               clone a repo into it
+  wb worktree new <repo> <topic>  start a task in its own worktree (alias: wt)
+  wb status                       see every clone, worktree, PR, and owning plan
 
 Any other command runs `wb-<command>` from your PATH, so you can add your own.
 Docs: https://github.com/mujudev/workbay
@@ -194,14 +194,14 @@ Options:
       --force  Delete the clone even if it has uncommitted or unpushed work
   -h, --help   Print help
 
-$ wb wt new --help
+$ wb worktree new --help
 Create a worktree for a branch or pull request, and print its path.
 
 The worktree goes in worktrees/<repo>/, named after the branch without your prefix and with each /
 turned into -. Gitignored files that match `worktree.copy` in your config (.env files by default)
 are copied from the main clone, and the install command for the repo's lockfile is suggested or run.
 
-Usage: wb wt new [OPTIONS] <REPO> [BRANCH]
+Usage: wb worktree new [OPTIONS] <REPO> [BRANCH]
 
 Arguments:
   <REPO>
@@ -230,18 +230,18 @@ Options:
           Print help (see a summary with '-h')
 
 Examples:
-  wb wt new api fix-login           a new branch <prefix>/fix-login
-  wb wt new api feature/search      an existing branch, checked out as is
-  wb wt new api --pr 123            pull request #123
-  wb wt new api spike --base v2.0   a new branch starting at v2.0
+  wb worktree new api fix-login           a new branch <prefix>/fix-login
+  wb worktree new api feature/search      an existing branch, checked out as is
+  wb worktree new api --pr 123            pull request #123
+  wb worktree new api spike --base v2.0   a new branch starting at v2.0
 
-$ wb wt rm --help
+$ wb worktree rm --help
 Remove a worktree; refuses if work would be lost.
 
 Refuses when the worktree has uncommitted changes or commits that aren't on any remote. Afterwards
 the local branch is deleted if git considers it merged, and kept otherwise.
 
-Usage: wb wt remove [OPTIONS] <REPO> <WORKTREE>
+Usage: wb worktree remove [OPTIONS] <REPO> <WORKTREE>
 
 Arguments:
   <REPO>
@@ -261,13 +261,13 @@ Options:
           Print help (see a summary with '-h')
 
 Examples:
-  wb wt rm api fix-login       by worktree directory
-  wb wt rm api you/fix-login   by branch
+  wb worktree rm api fix-login       by worktree directory
+  wb worktree rm api you/fix-login   by branch
 
-$ wb wt ls --help
+$ wb worktree ls --help
 List worktrees (all repos, or one)
 
-Usage: wb wt list [OPTIONS] [REPO]
+Usage: wb worktree list [OPTIONS] [REPO]
 
 Arguments:
   [REPO]  Only this repo
@@ -488,8 +488,8 @@ $ wb shell-init --help
 Print shell integration, so wb can change your shell's directory.
 
 A program can't change its parent shell's directory, so this prints a small `wb` shell function that
-wraps the binary and runs `cd` for it. `wb init`, `wb wt new`, `wb cd`, and `wb wt rm` (when you're
-inside the worktree) use it.
+wraps the binary and runs `cd` for it. `wb init`, `wb worktree new`, `wb cd`, and `wb worktree rm`
+(when you're inside the worktree) use it.
 
 Usage: wb shell-init [OPTIONS] <SHELL>
 

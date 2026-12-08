@@ -1,4 +1,4 @@
-//! GitHub, through the `gh` CLI. Only pull request lookups, `wb wt new --pr`, and
+//! GitHub, through the `gh` CLI. Only pull request lookups, `wb worktree new --pr`, and
 //! `wb backup` need it; everything else works without gh.
 //!
 //! `WORKBAY_GH` overrides the program to run (tests point it at a stub).

@@ -31,7 +31,7 @@ install_commands = []       # checked before the built-in list
 
 [hooks]
 post_init = []              # shell commands run after `wb init`
-post_worktree = []          # shell commands run after `wb wt new`
+post_worktree = []          # shell commands run after `wb worktree new`
 
 [backup]
 # owner = "your-org"        # unset means your GitHub login
@@ -46,7 +46,7 @@ visibility = "private"      # private | internal | public
 
 ## Branch names
 
-`wb wt new <repo> <topic>` names a new branch `<prefix>/<topic>`. The prefix comes from, in order:
+`wb worktree new <repo> <topic>` names a new branch `<prefix>/<topic>`. The prefix comes from, in order:
 
 1. the `WORKBAY_BRANCH_PREFIX` environment variable,
 2. `branch_prefix` in your config,
@@ -56,11 +56,11 @@ Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `
 
 A workspace records the prefix it was created with, so changing your config later doesn't rename branches in existing workspaces. To change it in one workspace, run `wb upgrade --var branch_prefix=new-prefix` there. The environment variable still overrides it.
 
-Existing branches never get a prefix: `wb wt new api feature/search` checks out `feature/search` if it exists locally or on `origin`.
+Existing branches never get a prefix: `wb worktree new api feature/search` checks out `feature/search` if it exists locally or on `origin`.
 
 ## New worktrees
 
-A fresh worktree doesn't have the gitignored files from the main clone, like `.env`. `wb wt new` copies the ones that match `worktree.copy`:
+A fresh worktree doesn't have the gitignored files from the main clone, like `.env`. `wb worktree new` copies the ones that match `worktree.copy`:
 
 - The patterns match file names, not paths. `.env.*` matches `.env.local` in any directory.
 - It looks `copy_depth` levels deep (the repo root is level 1) and skips `.git` and `node_modules`.
@@ -68,7 +68,7 @@ A fresh worktree doesn't have the gitignored files from the main clone, like `.e
 
 Set `copy = []` to turn copying off.
 
-Then it looks for a lockfile at the root of the new worktree and picks the matching install command. With `install = "suggest"` it prints the command; with `"always"` it runs it; with `"never"` it stays quiet. `wb wt new --install` and `--no-install` override the setting for one worktree.
+Then it looks for a lockfile at the root of the new worktree and picks the matching install command. With `install = "suggest"` it prints the command; with `"always"` it runs it; with `"never"` it stays quiet. `wb worktree new --install` and `--no-install` override the setting for one worktree.
 
 `install_commands` adds your own rules, checked before the built-in ones. The first rule whose lockfile exists wins:
 
@@ -106,7 +106,7 @@ Hooks are shell commands that run after workbay creates something. Each runs wit
 | Hook | Runs in | Environment |
 |---|---|---|
 | `post_init` | the new workspace, after `wb init` | `WORKBAY_ROOT`, `WORKBAY_NAME` |
-| `post_worktree` | the new worktree, after `wb wt new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO`, `WORKBAY_BRANCH`, `WORKBAY_WORKTREE` |
+| `post_worktree` | the new worktree, after `wb worktree new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO`, `WORKBAY_BRANCH`, `WORKBAY_WORKTREE` |
 
 ```toml
 [hooks]

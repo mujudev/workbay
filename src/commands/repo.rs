@@ -144,7 +144,7 @@ fn remove(workspace: &Workspace, name: &str, force: bool) -> Result<()> {
             .collect();
         if !extra.is_empty() {
             bail!(
-                "{name} still has worktrees: {}; remove them first with `wb wt rm {name} <worktree>`",
+                "{name} still has worktrees: {}; remove them first with `wb worktree rm {name} <worktree>`",
                 extra.join(", ")
             );
         }

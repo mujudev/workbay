@@ -47,7 +47,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Brief => commands::brief::run(),
         Command::Sync(args) => commands::sync::run(args)?,
         Command::Repo(command) => commands::repo::run(command)?,
-        Command::Wt(command) => commands::wt::run(command)?,
+        Command::Worktree(command) => commands::worktree::run(command)?,
         Command::Plan(command) => commands::plan::run(command)?,
         Command::Backup(args) => commands::backup::run(args)?,
         Command::Cd(args) => commands::nav::cd(args)?,

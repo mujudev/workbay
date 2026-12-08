@@ -7,10 +7,10 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 const AFTER_HELP: &str = "\
 Get started:
-  wb init my-project        create a workspace in ./my-project
-  wb repo add <url>         clone a repo into it
-  wb wt new <repo> <topic>  start a task in its own worktree
-  wb status                 see every clone, worktree, PR, and owning plan
+  wb init my-project              create a workspace in ./my-project
+  wb repo add <url>               clone a repo into it
+  wb worktree new <repo> <topic>  start a task in its own worktree (alias: wt)
+  wb status                       see every clone, worktree, PR, and owning plan
 
 Any other command runs `wb-<command>` from your PATH, so you can add your own.
 Docs: https://github.com/mujudev/workbay";
@@ -50,17 +50,17 @@ Examples:
   wb repo add git@github.com:acme/api.git --why \"the service we're changing\"
   wb repo add https://github.com/acme/web.git --name frontend";
 
-const WT_NEW_EXAMPLES: &str = "\
+const WORKTREE_NEW_EXAMPLES: &str = "\
 Examples:
-  wb wt new api fix-login           a new branch <prefix>/fix-login
-  wb wt new api feature/search      an existing branch, checked out as is
-  wb wt new api --pr 123            pull request #123
-  wb wt new api spike --base v2.0   a new branch starting at v2.0";
+  wb worktree new api fix-login           a new branch <prefix>/fix-login
+  wb worktree new api feature/search      an existing branch, checked out as is
+  wb worktree new api --pr 123            pull request #123
+  wb worktree new api spike --base v2.0   a new branch starting at v2.0";
 
-const WT_RM_EXAMPLES: &str = "\
+const WORKTREE_RM_EXAMPLES: &str = "\
 Examples:
-  wb wt rm api fix-login       by worktree directory
-  wb wt rm api you/fix-login   by branch";
+  wb worktree rm api fix-login       by worktree directory
+  wb worktree rm api you/fix-login   by branch";
 
 const PLAN_NEW_EXAMPLES: &str = "\
 Examples:
@@ -146,8 +146,8 @@ pub enum Command {
     #[command(subcommand)]
     Repo(RepoCommand),
     /// Create, list, or remove worktrees (one per task).
-    #[command(subcommand, visible_alias = "worktree")]
-    Wt(WtCommand),
+    #[command(subcommand, visible_alias = "wt")]
+    Worktree(WorktreeCommand),
     /// Create or list plans in notes/plans/.
     #[command(subcommand)]
     Plan(PlanCommand),
@@ -180,8 +180,8 @@ pub enum Command {
     /// Print shell integration, so wb can change your shell's directory.
     ///
     /// A program can't change its parent shell's directory, so this prints a small `wb`
-    /// shell function that wraps the binary and runs `cd` for it. `wb init`, `wb wt new`,
-    /// `wb cd`, and `wb wt rm` (when you're inside the worktree) use it.
+    /// shell function that wraps the binary and runs `cd` for it. `wb init`, `wb worktree new`,
+    /// `wb cd`, and `wb worktree rm` (when you're inside the worktree) use it.
     #[command(after_help = SHELL_INIT_EXAMPLES)]
     ShellInit(ShellInitArgs),
     #[command(external_subcommand)]
@@ -280,21 +280,21 @@ pub enum RepoCommand {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum WtCommand {
+pub enum WorktreeCommand {
     /// Create a worktree for a branch or pull request, and print its path.
     ///
     /// The worktree goes in worktrees/<repo>/, named after the branch without your prefix
     /// and with each / turned into -. Gitignored files that match `worktree.copy` in your
     /// config (.env files by default) are copied from the main clone, and the install
     /// command for the repo's lockfile is suggested or run.
-    #[command(visible_alias = "add", after_help = WT_NEW_EXAMPLES)]
-    New(WtNewArgs),
+    #[command(visible_alias = "add", after_help = WORKTREE_NEW_EXAMPLES)]
+    New(WorktreeNewArgs),
     /// Remove a worktree; refuses if work would be lost.
     ///
     /// Refuses when the worktree has uncommitted changes or commits that aren't on any
     /// remote. Afterwards the local branch is deleted if git considers it merged, and kept
     /// otherwise.
-    #[command(visible_alias = "rm", after_help = WT_RM_EXAMPLES)]
+    #[command(visible_alias = "rm", after_help = WORKTREE_RM_EXAMPLES)]
     Remove {
         /// Repo name.
         repo: String,
@@ -313,7 +313,7 @@ pub enum WtCommand {
 }
 
 #[derive(Debug, Args)]
-pub struct WtNewArgs {
+pub struct WorktreeNewArgs {
     /// Repo name (a directory under repos/).
     pub repo: String,
 

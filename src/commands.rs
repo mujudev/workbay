@@ -15,4 +15,4 @@ pub mod sync;
 pub mod templates;
 pub mod upgrade;
 pub mod vars;
-pub mod wt;
+pub mod worktree;

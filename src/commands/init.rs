@@ -105,8 +105,8 @@ pub fn run(args: &InitArgs) -> Result<()> {
     if args.name.is_some() && !moved {
         ui::note(format_args!("  cd {name}"));
     }
-    ui::note("  wb repo add <url> --why \"...\"   clone the repos you need");
-    ui::note("  wb wt new <repo> <topic>         start a task in its own worktree");
+    ui::note("  wb repo add <url> --why \"...\"    clone the repos you need");
+    ui::note("  wb worktree new <repo> <topic>   start a task in its own worktree");
     Ok(())
 }
 

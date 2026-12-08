@@ -11,7 +11,7 @@ eval "$(wb shell-init zsh)"     # or bash; for fish: wb shell-init fish | source
 source <(wb completions zsh)
 ```
 
-Shell integration is a small `wb` function that lets `wb init`, `wb wt new`, and `wb cd` change your directory. Without it they print the path instead, and you `cd` yourself.
+Shell integration is a small `wb` function that lets `wb init`, `wb worktree new`, and `wb cd` change your directory. Without it they print the path instead, and you `cd` yourself.
 
 Then check everything:
 
@@ -58,7 +58,7 @@ A task gets a plan and a worktree.
 
 ```sh
 wb plan new "Fix rounding in invoices"
-wb wt new billing-api fix-rounding
+wb worktree new billing-api fix-rounding
 ```
 
 The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Its frontmatter has a `repos:` block. Record each worktree the task uses there:
@@ -71,14 +71,14 @@ repos:
     pr:
 ```
 
-The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb wt new` copies gitignored files like `.env` from the main clone, then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
+The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
 
 Other ways to start a worktree:
 
 ```sh
-wb wt new billing-api feature/search    # an existing branch, checked out as is
-wb wt new billing-api --pr 123          # someone's pull request, forks included (needs gh)
-wb wt new billing-api spike --base v2.0 # a new branch starting at a tag or commit
+wb worktree new billing-api feature/search    # an existing branch, checked out as is
+wb worktree new billing-api --pr 123          # someone's pull request, forks included (needs gh)
+wb worktree new billing-api spike --base v2.0 # a new branch starting at a tag or commit
 ```
 
 Move around with `wb cd`:
@@ -123,7 +123,7 @@ Inside the sandbox, shell commands, and any scripts, build tools, or git hooks t
 The protection has costs:
 
 - Network traffic goes through a proxy, and the first time a command reaches a new host, such as a package registry, Claude Code asks you.
-- Work that needs credentials, like pushing over SSH, `gh`, `wb sync`, `wb backup`, or a dev server that loads `.env`, asks to run outside the sandbox, and you approve each time. `wb wt new` still works inside: if it can't fetch, it starts the branch from the last fetch and says so.
+- Work that needs credentials, like pushing over SSH, `gh`, `wb sync`, `wb backup`, or a dev server that loads `.env`, asks to run outside the sandbox, and you approve each time. `wb worktree new` still works inside: if it can't fetch, it starts the branch from the last fetch and says so.
 - It runs on macOS, and on Linux and WSL2 with `bubblewrap` and `socat` installed. If it can't start, Claude Code refuses to run in the workspace rather than run without it.
 
 ### Several agents at once
@@ -145,7 +145,7 @@ wb sync
 When a pull request is merged:
 
 ```sh
-wb wt rm billing-api fix-rounding
+wb worktree rm billing-api fix-rounding
 ```
 
 This removes the worktree. It refuses if the worktree has uncommitted changes or commits that aren't on any remote; `--force` overrides that. Afterwards it deletes the local branch if git considers it merged, and keeps it otherwise (squash merges, for example), telling you how to delete it.
@@ -167,7 +167,7 @@ On another machine, clone the workspace repo and rebuild it:
 ```sh
 git clone git@github.com:you/billing-fix.git && cd billing-fix
 wb sync           # clones every repo in workbay.toml
-wb wt new billing-api fix-rounding   # recreate the worktrees you need
+wb worktree new billing-api fix-rounding   # recreate the worktrees you need
 ```
 
 Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
@@ -192,5 +192,5 @@ Start with `wb doctor`. Errors from `wb` say what failed and what to try. Some c
 | `not inside a workspace` | `cd` into a workspace, or pass `-C <dir>`. |
 | `no clone at repos/<repo>` | Run `wb sync`, or `wb repo add <url>`. |
 | `couldn't get your GitHub login from gh` | Log in with `gh auth login`, or set `branch_prefix` in your config. |
-| `... has N uncommitted change(s)` from `wb wt rm` | Commit or stash the changes, or pass `--force` to discard them. |
+| `... has N uncommitted change(s)` from `wb worktree rm` | Commit or stash the changes, or pass `--force` to discard them. |
 | `... is a symlink` | workbay doesn't follow symlinks inside `.workbay/`. Restore it from git. |

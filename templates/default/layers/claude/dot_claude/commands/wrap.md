@@ -22,7 +22,7 @@ Work through these in order. Touch only the files and tasks this session worked 
 4. **Tasks.** If AGENTS.md lists a task tracker under Tools, update each related task so its status matches the plan's `status` (in progress, blocked or abandoned with the reason, or done), and update its description if the scope changed. For a plan with no task, ask me whether to create one; if I say yes, put its link in the plan's `task:` field. If no tracker is listed, skip this step.
 5. **Worktrees.** Run `wb status`.
    - Report any worktree this session used that has uncommitted or unpushed work. Don't push without asking.
-   - List worktrees whose PR is merged and ask whether to remove them. Remove only the ones I approve, with `wb wt rm` (never `--force` unless I say so).
+   - List worktrees whose PR is merged and ask whether to remove them. Remove only the ones I approve, with `wb worktree rm` (never `--force` unless I say so).
 6. **Commit.** Stage only the workspace files this session changed (explicit paths, never `git add -A`), and commit with the prefixes from AGENTS.md (`plan:`, `notes:`, `refs:`, `readme:`, `scripts:`, `workspace:`). Split commits by prefix when that reads better. Don't commit AGENTS.md or `.claude/` changes I haven't approved.
 7. **Back up.** If the workspace has a remote (`git remote get-url origin`), run `wb backup` to push it. If it has none, mention once that `wb backup` would create a private one.
 

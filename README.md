@@ -5,7 +5,7 @@
 ```console
 $ wb init billing-fix
 $ wb repo add git@github.com:acme/billing-api.git --why "the service we're fixing"
-$ wb wt new billing-api fix-rounding
+$ wb worktree new billing-api fix-rounding
 $ wb plan new "Fix rounding in invoices"
 $ wb status
 REPO         BRANCH            PATH                                CHANGES  BEHIND/AHEAD  PR            PLAN
@@ -30,9 +30,9 @@ brew install mujudev/tap/workbay
 cargo install workbay --locked
 ```
 
-It needs `git` 2.17 or newer. The [GitHub CLI](https://cli.github.com) (`gh`) is optional: pull request status, `wb wt new --pr`, and `wb backup` use it.
+It needs `git` 2.17 or newer. The [GitHub CLI](https://cli.github.com) (`gh`) is optional: pull request status, `wb worktree new --pr`, and `wb backup` use it.
 
-Then turn on shell integration, so `wb init`, `wb wt new`, and `wb cd` can move you to the directory they create, and add completions:
+Then turn on shell integration, so `wb init`, `wb worktree new`, and `wb cd` can move you to the directory they create, and add completions:
 
 ```sh
 # ~/.zshrc (for bash, the same lines with "bash")
@@ -52,7 +52,7 @@ Run `wb doctor` to check the setup.
 wb init my-project              # create ./my-project from the default template
 cd my-project                   # automatic with shell integration
 wb repo add <git-url> --why "what we need it for"
-wb wt new <repo> <topic>        # a worktree on a new branch <prefix>/<topic>
+wb worktree new <repo> <topic>  # a worktree on a new branch <prefix>/<topic>
 wb plan new "What I'm doing"    # notes/plans/YYYY-MM-DD-what-im-doing.md
 ```
 
@@ -93,8 +93,8 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why`. |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
-| `wb wt new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--pr <n>`, `--base <ref>`, `--install`. |
-| `wb wt ls`, `wb wt rm <repo> <worktree>` | List worktrees; remove one (refuses with uncommitted or unpushed work unless `--force`). |
+| `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--pr <n>`, `--base <ref>`, `--install`. |
+| `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees; remove one (refuses with uncommitted or unpushed work unless `--force`). |
 | `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans. |
 | `wb backup` | Push the workspace; the first time, create a private GitHub repo for it. |
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
@@ -102,11 +102,11 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb doctor` | Check git, gh, PATH, shell integration, config, and the current workspace. |
 | `wb <name>` | Run the plugin `wb-<name>` from your PATH. |
 
-Every command takes `-C <dir>` to run as if started there. `wb <command> --help` shows its options and examples.
+`wb wt` is short for `wb worktree`. Every command takes `-C <dir>` to run as if started there. `wb <command> --help` shows its options and examples.
 
 ## Configuration
 
-Everything works without a config file. `wb config init` writes `~/.config/workbay/config.toml` with every setting commented out at its default, and `wb config edit` opens it. You can set your branch prefix, which files new worktrees copy from the main clone, how dependencies get installed, hooks that run after `wb init` and `wb wt new`, and where `wb backup` creates repos. See [docs/configuration.md](docs/configuration.md).
+Everything works without a config file. `wb config init` writes `~/.config/workbay/config.toml` with every setting commented out at its default, and `wb config edit` opens it. You can set your branch prefix, which files new worktrees copy from the main clone, how dependencies get installed, hooks that run after `wb init` and `wb worktree new`, and where `wb backup` creates repos. See [docs/configuration.md](docs/configuration.md).
 
 ## Templates and upgrades
 

@@ -1,6 +1,6 @@
 //! Shell integration. A program can't change its parent shell's directory, so
 //! `wb shell-init` prints a small `wb` shell function that runs the real binary with
-//! `WORKBAY_CD_FILE` set. A command that wants to move you (`wb init`, `wb wt new`,
+//! `WORKBAY_CD_FILE` set. A command that wants to move you (`wb init`, `wb worktree new`,
 //! `wb cd`) writes the target directory to that file, and the function `cd`s there.
 
 use std::path::Path;

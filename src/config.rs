@@ -38,7 +38,7 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # Template layers for new workspaces. Unset means the template's own defaults.
 # layers = ["claude"]
 
-# Prefix for new branches made by `wb wt new`: <prefix>/<topic>. Unset means your
+# Prefix for new branches made by `wb worktree new`: <prefix>/<topic>. Unset means your
 # GitHub login (from gh); "" means no prefix.
 # branch_prefix = "your-name"
 
@@ -53,7 +53,7 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # copy_depth = 3
 
 # After creating a worktree: "suggest" prints the install command, "always" runs it,
-# "never" stays quiet. `wb wt new --install` / `--no-install` override this.
+# "never" stays quiet. `wb worktree new --install` / `--no-install` override this.
 # install = "suggest"
 
 # Install commands by lockfile, checked before the built-in list (pnpm, bun, yarn, npm,
@@ -63,7 +63,7 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # ]
 
 [hooks]
-# Shell commands run after `wb init` (in the new workspace) and after `wb wt new` (in
+# Shell commands run after `wb init` (in the new workspace) and after `wb worktree new` (in
 # the new worktree). They get WORKBAY_ROOT, WORKBAY_NAME, and for worktrees
 # WORKBAY_REPO, WORKBAY_BRANCH, and WORKBAY_WORKTREE.
 # post_init = []
@@ -124,7 +124,7 @@ impl Default for WorktreeConfig {
     }
 }
 
-/// What `wb wt new` does about installing dependencies.
+/// What `wb worktree new` does about installing dependencies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallMode {

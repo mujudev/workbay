@@ -176,7 +176,8 @@
 {% if "claude-sandbox" in layers %}
       "Bash(dangerouslyDisableSandbox:true)",
 {% endif %}
-      "Bash(wb wt rm * --force*)"
+      "Bash(wb wt rm * --force*)",
+      "Bash(wb worktree rm * --force*)"
     ]
   },
 {% if "claude-sandbox" in layers %}
