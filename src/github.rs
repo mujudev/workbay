@@ -5,6 +5,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -31,23 +32,48 @@ pub fn login() -> Result<String> {
     Ok(login.trim().to_owned())
 }
 
-/// The newest pull request for `branch` in the repo at `dir`, as "#12 OPEN", or "-" if
-/// there is none. `None` if gh couldn't answer.
-pub fn pull_request(dir: &Path, branch: &str) -> Option<String> {
+/// The newest pull request for each of `branches` in the repo at `dir`, as "#12 OPEN", or
+/// "-" if there is none, in the same order. One API call for all of them: a call per branch
+/// made `wb status` wait on gh once per worktree. `None` if gh couldn't answer.
+pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<String>> {
+    if branches.is_empty() {
+        return Some(Vec::new());
+    }
     let mut cmd = gh();
-    cmd.current_dir(dir).args([
-        "pr",
-        "list",
-        "--head",
-        branch,
-        "--state",
-        "all",
-        "--json",
-        "number,state",
-        "-q",
-        r##"if length == 0 then "-" else (.[0] | "#\(.number) \(.state)") end"##,
-    ]);
-    process::output(&mut cmd).ok()
+    cmd.current_dir(dir)
+        .args(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}"]);
+    let mut params = String::from("$owner: String!, $name: String!");
+    let mut fields = String::new();
+    for (i, branch) in branches.iter().enumerate() {
+        let _ = write!(params, ", $b{i}: String!");
+        let _ = write!(
+            fields,
+            " b{i}: pullRequests(headRefName: $b{i}, first: 1, \
+             orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ number state }} }}"
+        );
+        cmd.arg("-f").arg(format!("b{i}={branch}"));
+    }
+    cmd.arg("-f")
+        .arg(format!(
+            "query=query({params}) {{ repository(owner: $owner, name: $name) {{{fields} }} }}"
+        ))
+        .args([
+            "--jq",
+            r##".data.repository | to_entries[] | "\(.key) \(.value.nodes[0] | if . == null then "-" else "#\(.number) \(.state)" end)""##,
+        ]);
+    let text = process::output(&mut cmd).ok()?;
+    let mut answers: Vec<Option<String>> = vec![None; branches.len()];
+    for line in text.lines() {
+        if let Some((key, answer)) = line.split_once(' ')
+            && let Some(slot) = key
+                .strip_prefix('b')
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| answers.get_mut(i))
+        {
+            *slot = Some(answer.to_owned());
+        }
+    }
+    answers.into_iter().collect()
 }
 
 pub fn checkout_pull_request(dir: &Path, number: u32) -> Result<()> {

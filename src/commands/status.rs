@@ -1,6 +1,8 @@
 //! `wb status`: every clone and worktree, with branch, changes, ahead/behind, pull
 //! request, and the plan that owns it. git and gh calls run in parallel.
 
+use std::collections::{BTreeMap, HashMap};
+
 use anyhow::Result;
 use serde::Serialize;
 
@@ -70,11 +72,14 @@ pub fn collect(workspace: &Workspace, network: Network) -> Result<Vec<Row>> {
             targets.push((repo.clone(), worktree, index == 0));
         }
     }
-    let rows = parallel::map(
+    let mut rows = parallel::map(
         &targets,
         parallel::MAX_JOBS,
-        |(repo, worktree, main_clone)| row(workspace, &plans, repo, worktree, *main_clone, network),
+        |(repo, worktree, main_clone)| row(workspace, &plans, repo, worktree, *main_clone),
     );
+    if network == Network::Online {
+        add_pull_requests(workspace, &mut rows);
+    }
     Ok(rows)
 }
 
@@ -84,7 +89,6 @@ fn row(
     repo: &str,
     worktree: &Worktree,
     main_clone: bool,
-    network: Network,
 ) -> Row {
     let path = workspace.relative(&worktree.path);
     let branch = worktree.branch.clone();
@@ -108,20 +112,47 @@ fn row(
     if row.missing {
         return row;
     }
-    row.changes = git::change_count(&worktree.path, git::Untracked::Include).unwrap_or(0);
-    if let Some((behind, ahead)) = git::behind_ahead(&worktree.path) {
+    let summary = git::summary(&worktree.path).unwrap_or_default();
+    row.changes = summary.changes;
+    if let Some((behind, ahead)) = summary.behind_ahead {
         row.behind = Some(behind);
         row.ahead = Some(ahead);
     }
-    if !main_clone && network == Network::Online {
+    row
+}
+
+/// Fills in the PR column with one gh call per repo, run in parallel.
+fn add_pull_requests(workspace: &Workspace, rows: &mut [Row]) {
+    let wants_pr = |row: &Row| !row.main_clone && !row.missing;
+    let mut branches: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| wants_pr(row)) {
+        if let Some(branch) = &row.branch {
+            branches
+                .entry(row.repo.clone())
+                .or_default()
+                .push(branch.clone());
+        }
+    }
+    let queries: Vec<(String, Vec<String>)> = branches.into_iter().collect();
+    let answers = parallel::map(&queries, parallel::MAX_JOBS, |(repo, branches)| {
+        github::pull_requests(&workspace.repo_dir(repo), branches)
+    });
+    let mut found: HashMap<(&str, &str), String> = HashMap::new();
+    for ((repo, branches), answer) in queries.iter().zip(answers) {
+        for (i, branch) in branches.iter().enumerate() {
+            let pr = answer.as_ref().map_or("?", |prs| prs[i].as_str());
+            found.insert((repo, branch), pr.to_owned());
+        }
+    }
+    for row in rows.iter_mut().filter(|row| wants_pr(row)) {
         row.pull_request = Some(match &row.branch {
-            Some(branch) => {
-                github::pull_request(&worktree.path, branch).unwrap_or_else(|| "?".to_owned())
-            }
+            Some(branch) => found
+                .get(&(row.repo.as_str(), branch.as_str()))
+                .cloned()
+                .unwrap_or_else(|| "?".to_owned()),
             None => "-".to_owned(),
         });
     }
-    row
 }
 
 pub fn table(rows: &[Row]) -> String {

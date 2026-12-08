@@ -596,3 +596,58 @@ fn new_worktrees_start_from_the_last_fetch_when_fetching_fails() {
         "tester/offline"
     );
 }
+
+#[test]
+fn status_looks_up_pull_requests_once_per_repo() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "other"])
+        .assert()
+        .success();
+    // A fake gh that answers the batched pull request query: `tester/fix-login` has an
+    // open pull request, any other branch has none.
+    let log = env.path().join("gh-calls.log");
+    let gh = env.path().join("fake-gh");
+    fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = --version ] && exit 0\n\
+             [ \"$1 $2\" = \"api graphql\" ] || exit 1\n\
+             echo call >> {log}\n\
+             for arg in \"$@\"; do\n\
+               case \"$arg\" in\n\
+                 b[0-9]*=tester/fix-login) echo \"${{arg%%=*}} #7 OPEN\" ;;\n\
+                 b[0-9]*=*) echo \"${{arg%%=*}} -\" ;;\n\
+               esac\n\
+             done\n",
+            log = log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = env
+        .wb(&root)
+        .args(["status", "--json"])
+        .env("WORKBAY_GH", &gh)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let pr = |branch: &str| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["branch"] == branch)
+            .map(|row| row["pull_request"].clone())
+            .unwrap()
+    };
+    assert_eq!(pr("tester/fix-login"), "#7 OPEN");
+    assert_eq!(pr("tester/other"), "-");
+    assert_eq!(pr("main"), serde_json::Value::Null);
+    assert_eq!(read(&log).lines().count(), 1, "one gh call for the repo");
+}

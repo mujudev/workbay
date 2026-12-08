@@ -127,19 +127,33 @@ pub fn change_count(dir: &Path, untracked: Untracked) -> Result<usize> {
     Ok(process::output(&mut cmd)?.lines().count())
 }
 
-/// How far HEAD is behind and ahead of its upstream, or `None` without an upstream.
-pub fn behind_ahead(dir: &Path) -> Option<(u32, u32)> {
-    let counts = process::output(git(dir).args([
-        "rev-list",
-        "--left-right",
-        "--count",
-        "@{upstream}...HEAD",
-    ]))
-    .ok()?;
-    let mut parts = counts.split_whitespace();
-    let behind: u32 = parts.next()?.parse().ok()?;
-    let ahead: u32 = parts.next()?.parse().ok()?;
-    Some((behind, ahead))
+/// Uncommitted changes and upstream distance, from one `git status`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Changed files, untracked ones included.
+    pub changes: usize,
+    /// Commits behind and ahead of the upstream, or `None` without one.
+    pub behind_ahead: Option<(u32, u32)>,
+}
+
+pub fn summary(dir: &Path) -> Result<Summary> {
+    let text = process::output(git(dir).args(["status", "--porcelain=v2", "--branch"]))?;
+    Ok(parse_summary(&text))
+}
+
+fn parse_summary(text: &str) -> Summary {
+    let mut summary = Summary::default();
+    for line in text.lines() {
+        if let Some(counts) = line.strip_prefix("# branch.ab ") {
+            let mut parts = counts.split_whitespace();
+            let ahead = parts.next().and_then(|n| n.strip_prefix('+')?.parse().ok());
+            let behind = parts.next().and_then(|n| n.strip_prefix('-')?.parse().ok());
+            summary.behind_ahead = behind.zip(ahead);
+        } else if !line.starts_with('#') {
+            summary.changes += 1;
+        }
+    }
+    summary
 }
 
 /// Commits reachable from HEAD that aren't on any remote branch.
@@ -329,6 +343,24 @@ pub fn push(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_status_summaries() {
+        let text = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n\
+                    # branch.ab +2 -3\n1 .M N... 100644 100644 100644 a b src/x.rs\n\
+                    ? new.txt\n";
+        assert_eq!(
+            parse_summary(text),
+            Summary {
+                changes: 2,
+                behind_ahead: Some((3, 2)),
+            }
+        );
+        assert_eq!(
+            parse_summary("# branch.oid abc\n# branch.head topic\n"),
+            Summary::default()
+        );
+    }
 
     #[test]
     fn parses_worktree_list() {
