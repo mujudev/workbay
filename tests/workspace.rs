@@ -399,3 +399,34 @@ fn upgrade_rejects_unsafe_recorded_variables() {
         .failure()
         .stderr(contains("workspace name"));
 }
+
+#[test]
+fn the_claude_sandbox_layer_is_opt_in() {
+    let env = Env::new();
+    let root = env.workspace("plain");
+    assert!(!read(&root.join(".claude/settings.json")).contains("\"sandbox\""));
+    assert!(!read(&root.join("AGENTS.md")).contains("sandbox"));
+
+    // Turning it on later: add the layer, then upgrade.
+    let manifest = read(&root.join("workbay.toml")).replace(
+        "layers = [\"claude\"]",
+        "layers = [\"claude\", \"claude-sandbox\"]",
+    );
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("merged    .claude/settings.json"));
+    let settings: serde_json::Value =
+        serde_json::from_str(&read(&root.join(".claude/settings.json"))).unwrap();
+    assert_eq!(settings["sandbox"]["enabled"], true);
+
+    env.wb(&env.path())
+        .args(["init", "boxed", "--with", "claude-sandbox"])
+        .assert()
+        .success()
+        .stderr(contains("layers: claude, claude-sandbox"));
+    let agents = read(&env.path().join("boxed/AGENTS.md"));
+    assert!(agents.contains("Claude Code's sandbox"), "{agents}");
+}

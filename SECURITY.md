@@ -18,4 +18,4 @@ workbay runs `git`, `gh`, and shell commands from your own config, and it reads 
 - Anything that leaks credentials or tokens.
 - Weaknesses in the release pipeline or the published binaries.
 
-The default template's `.claude/settings.json` gives agents broad permissions on purpose. Report a problem with it if a rule doesn't do what it says, not because you'd choose stricter rules; you can tighten them in your own template.
+The default template's `.claude/settings.json` lets agents run common commands without asking, and its deny rules keep Claude's file tools away from credential files. Those rules are best-effort for shell commands: a script an agent runs can still read the files. The opt-in `claude-sandbox` layer closes that gap with Claude Code's sandbox. A way to read credentials from inside that sandbox without your approval counts as a vulnerability. Wanting a stricter or looser allow list doesn't; change it in your own template.

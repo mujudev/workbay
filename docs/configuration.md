@@ -40,7 +40,7 @@ visibility = "private"      # private | internal | public
 
 ## New workspaces
 
-`template` picks the template `wb init` uses, and `layers` picks which of its layers to render. Leave `layers` unset to get the template's own defaults; for the built-in template that's `["claude"]`. `wb init --template`, `--with`, and `--without` override both for one workspace. `wb template ls` lists the templates you have.
+`template` picks the template `wb init` uses, and `layers` picks which of its layers to render. Leave `layers` unset to get the template's own defaults; for the built-in template that's `["claude"]`. Set `layers = ["claude", "claude-sandbox"]` to also run Claude Code's shell commands in its sandbox (see the [guide](guide.md#optional-the-sandbox)). `wb init --template`, `--with`, and `--without` override both for one workspace. `wb template ls` lists the templates you have.
 
 `[vars]` sets variables for your own templates, available as `{{ team }}` and so on. `wb init --var key=value` sets or overrides one for a single workspace. See [templates.md](templates.md#variables).
 

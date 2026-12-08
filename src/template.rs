@@ -731,6 +731,52 @@ mod tests {
         );
     }
 
+    fn claude_settings(layers: &[&str]) -> serde_json::Value {
+        let layers: Vec<String> = layers.iter().map(|l| (*l).to_owned()).collect();
+        let rendered = Template::load("default")
+            .unwrap()
+            .render(&layers, &vars("me"))
+            .unwrap();
+        serde_json::from_slice(&rendered.files[".claude/settings.json"]).unwrap()
+    }
+
+    #[test]
+    fn the_sandbox_is_opt_in() {
+        let settings = claude_settings(&["claude"]);
+        assert!(settings.get("sandbox").is_none());
+        let ask = settings["permissions"]["ask"].as_array().unwrap();
+        assert!(
+            !ask.iter()
+                .any(|rule| rule.as_str().unwrap().contains("Sandbox"))
+        );
+    }
+
+    #[test]
+    fn the_sandbox_layer_keeps_shell_commands_away_from_credentials() {
+        let settings = claude_settings(&["claude", "claude-sandbox"]);
+        let sandbox = &settings["sandbox"];
+        assert_eq!(sandbox["enabled"], true);
+        assert_eq!(sandbox["failIfUnavailable"], true);
+        assert_eq!(sandbox["autoAllowBashIfSandboxed"], false);
+        let ask = settings["permissions"]["ask"].as_array().unwrap();
+        assert!(
+            ask.iter()
+                .any(|rule| rule == "Bash(dangerouslyDisableSandbox:true)")
+        );
+        // Claude's own file tools run outside the sandbox, so every path the sandbox hides
+        // needs a Read deny rule as well.
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        let denied_reads = sandbox["filesystem"]["denyRead"].as_array().unwrap();
+        assert!(denied_reads.iter().any(|path| path == "~/.ssh"));
+        for path in denied_reads {
+            let path = path.as_str().unwrap();
+            let covered = deny.iter().any(|rule| {
+                rule == &format!("Read({path})") || rule == &format!("Read({path}/**)")
+            });
+            assert!(covered, "no Read deny rule for {path}");
+        }
+    }
+
     #[test]
     fn unknown_layers_are_rejected() {
         let template = Template::load("default").unwrap();

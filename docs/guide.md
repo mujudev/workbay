@@ -108,6 +108,26 @@ Start your agent in the workspace root, so it reads `AGENTS.md`. With Claude Cod
 - `/catchup` reads the plans, `wb status`, and your tracker (if the Tools section names one), then briefs you and recommends a next step.
 - `/wrap` updates plans, notes, and tasks, offers to remove finished worktrees, commits the workspace changes, and pushes them if the workspace has a remote.
 
+### Optional: the sandbox
+
+Claude Code can run the agent's shell commands in [its sandbox](https://code.claude.com/docs/en/sandboxing). It's off by default. The `claude-sandbox` layer turns it on:
+
+```sh
+wb init billing-fix --with claude-sandbox
+```
+
+For an existing workspace, add `"claude-sandbox"` to `layers` in `workbay.toml` and run `wb upgrade`. To get it in every new workspace, set `layers = ["claude", "claude-sandbox"]` in your config.
+
+Inside the sandbox, shell commands, and any scripts, build tools, or git hooks they start, can't read your SSH keys, cloud and registry credentials, or token variables like `GH_TOKEN`. Without it, Claude Code's deny rules keep Claude's file tools and simple commands like `cat` away from those files, but a script the agent runs could still read them.
+
+The protection has costs:
+
+- Network traffic goes through a proxy, and the first time a command reaches a new host, such as a package registry, Claude Code asks you.
+- Work that needs credentials, like pushing over SSH, `gh`, `wb sync`, `wb backup`, or a dev server that loads `.env`, asks to run outside the sandbox, and you approve each time. `wb wt new` still works inside: if it can't fetch, it starts the branch from the last fetch and says so.
+- It runs on macOS, and on Linux and WSL2 with `bubblewrap` and `socat` installed. If it can't start, Claude Code refuses to run in the workspace rather than run without it.
+
+### Several agents at once
+
 Several agents can work in one workspace at once. Give each its own plan and worktree. The PLAN column in `wb status` shows who owns which worktree, and the default `AGENTS.md` tells agents not to touch a worktree another plan owns, and to stage only their own files when committing.
 
 Agents commit workspace changes (plans, notes, decisions) to the workspace repo with message prefixes like `plan:` and `notes:`, so `git log` shows how the project evolved. Changes to `AGENTS.md` and agent configuration need your approval first.

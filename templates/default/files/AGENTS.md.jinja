@@ -36,6 +36,10 @@ https://github.com/mujudev/workbay/tree/main/examples/tools
 {% if "claude" in layers %}
 
 The user runs `/catchup` for a full briefing and `/wrap` to close out a session. Both live in `.claude/commands/`.
+{% if "claude-sandbox" in layers %}
+
+Shell commands run in Claude Code's sandbox, which can't read credentials (`~/.ssh`, cloud and registry tokens). Pushing over SSH, `gh`, `wb sync`, and dev servers that load `.env` may fail there. Say why a command needs to run outside the sandbox; the user approves each such run.
+{% endif %}
 {% endif %}
 
 ## Layout

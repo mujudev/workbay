@@ -110,7 +110,7 @@ Everything works without a config file. `wb config init` writes `~/.config/workb
 
 ## Templates and upgrades
 
-The built-in `default` template has an agent-neutral core (`AGENTS.md`, README, notes, plans, layout) and a `claude` layer for Claude Code, on by default. `wb init my-project --without claude` leaves the layer out.
+The built-in `default` template has an agent-neutral core (`AGENTS.md`, README, notes, plans, layout) and a `claude` layer for Claude Code, on by default. `wb init my-project --without claude` leaves the layer out. `--with claude-sandbox` adds Claude Code's sandbox, so the agent's shell commands can't read your SSH keys or cloud credentials (see the [guide](docs/guide.md#optional-the-sandbox)).
 
 To make it yours, create a template that inherits from the default and override only the files you need:
 
