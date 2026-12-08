@@ -5,9 +5,10 @@
 default:
     @just --list
 
-# One-time setup: git hooks plus the nightly rustfmt used for formatting.
+# One-time setup: git hooks, rebasing pulls, and the nightly rustfmt used for formatting.
 setup:
     git config core.hooksPath .githooks
+    git config pull.rebase true
     rustup toolchain install nightly --profile minimal --component rustfmt
     @echo "Also install: cargo-deny, typos, and shellcheck (brew install cargo-deny typos-cli shellcheck)"
 

@@ -15,7 +15,7 @@ Then, once per clone:
 just setup
 ```
 
-That installs nightly rustfmt (formatting only; everything else builds on stable) and turns on the git hooks in `.githooks/`:
+That installs nightly rustfmt (formatting only; everything else builds on stable), makes `git pull` rebase instead of merge, and turns on the git hooks in `.githooks/`:
 
 - **commit-msg** rejects messages that aren't [Conventional Commits](#commit-messages).
 - **pre-commit** checks formatting and runs clippy.
@@ -91,5 +91,7 @@ Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for chang
 ## Pull requests
 
 CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, ShellCheck, and a commit-message check. On a pull request from a fork, CI waits until a maintainer approves the run. Keep PRs to one change; a PR's commits should each pass `just check`.
+
+`main` has a linear history. Pull requests are merged by rebasing, so each of your commits lands on `main` as you wrote it, message included. To catch up with `main`, rebase your branch (`git pull --rebase origin main`) rather than merging `main` into it; CI fails a pull request that contains merge commits.
 
 Report security problems privately, as [SECURITY.md](SECURITY.md) describes, not in a pull request or issue.

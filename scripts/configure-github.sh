@@ -11,6 +11,8 @@
 # - Pull requests from forks wait for a maintainer to approve each workflow run.
 # - Workflows get a read-only token by default and can't approve pull requests.
 # - Only GitHub's own actions and the ones listed below can run, pinned to a commit.
+# - Pull requests merge by rebasing: no merge commits or squash merges, and main's
+#   history stays linear.
 # - main: no force pushes or deletion; changes go through a pull request with passing CI.
 # - v* tags (which start a release) can only be created, moved, or deleted by admins.
 # - Dependabot alerts and security updates, secret scanning with push protection, and
@@ -70,8 +72,14 @@ for job in "Format" "Clippy" "Test (ubuntu-latest)" "Test (macos-latest)" \
   checks+="${checks:+, }{\"context\": \"$job\", \"integration_id\": 15368}"
 done
 
-step "delete branches after merge; no wiki" \
-  api PATCH "" '{"delete_branch_on_merge": true, "has_wiki": false}'
+step "rebase merges only; delete branches after merge; no wiki" \
+  api PATCH "" '{
+    "allow_rebase_merge": true,
+    "allow_merge_commit": false,
+    "allow_squash_merge": false,
+    "delete_branch_on_merge": true,
+    "has_wiki": false
+  }'
 
 step "fork pull requests need a maintainer's approval to run workflows" \
   api PUT actions/permissions/fork-pr-contributor-approval \
@@ -98,7 +106,7 @@ step "allowed actions: GitHub's own and the ones the workflows use" \
     ]
   }'
 
-step "ruleset: main needs a pull request with passing CI, no force pushes" \
+step "ruleset: main needs a pull request with passing CI and linear history" \
   ruleset main "{
     \"name\": \"main\",
     \"target\": \"branch\",
@@ -108,12 +116,14 @@ step "ruleset: main needs a pull request with passing CI, no force pushes" \
     \"rules\": [
       {\"type\": \"deletion\"},
       {\"type\": \"non_fast_forward\"},
+      {\"type\": \"required_linear_history\"},
       {\"type\": \"pull_request\", \"parameters\": {
         \"required_approving_review_count\": 0,
         \"dismiss_stale_reviews_on_push\": true,
         \"require_code_owner_review\": false,
         \"require_last_push_approval\": false,
-        \"required_review_thread_resolution\": false
+        \"required_review_thread_resolution\": false,
+        \"allowed_merge_methods\": [\"rebase\"]
       }},
       {\"type\": \"required_status_checks\", \"parameters\": {
         \"strict_required_status_checks_policy\": false,

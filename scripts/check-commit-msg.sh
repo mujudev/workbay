@@ -5,7 +5,8 @@
 #
 # Usage:
 #   scripts/check-commit-msg.sh <file>          check the message in a file (commit-msg hook)
-#   scripts/check-commit-msg.sh --range A..B    check every commit in a range (CI)
+#   scripts/check-commit-msg.sh --range A..B    check every commit in a range (CI); a merge
+#                                               commit fails, since main's history is linear
 #
 # release-plz reads these types to pick the next version and write the changelog:
 # `feat` bumps the minor version, `fix` and the rest bump the patch version, and `!`
@@ -35,10 +36,16 @@ check_subject() {
 if [[ "${1:-}" == "--range" ]]; then
   range="${2:?usage: $0 --range A..B}"
   status=0
+  merges="$(git rev-list --merges "$range")"
+  if [[ -n "$merges" ]]; then
+    echo "error: these commits are merges; rebase the branch onto main instead:" >&2
+    while IFS= read -r sha; do echo "  $sha" >&2; done <<<"$merges"
+    status=1
+  fi
   while IFS= read -r line; do
     sha="${line%% *}"
     check_subject "${line#* }" "commit $sha" || status=1
-  done < <(git log --format='%h %s' "$range")
+  done < <(git log --no-merges --format='%h %s' "$range")
   exit "$status"
 fi
 
