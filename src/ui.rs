@@ -11,17 +11,14 @@ const ERROR: Style = AnsiColor::Red.on_default().bold();
 const HEADER: Style = Style::new().bold();
 const GOOD: Style = AnsiColor::Green.on_default().bold();
 
-/// Prints a progress or status note to stderr.
 pub fn note(message: impl Display) {
     anstream::eprintln!("{PREFIX} {message}");
 }
 
-/// Prints a warning to stderr.
 pub fn warn(message: impl Display) {
     anstream::eprintln!("{PREFIX} {WARNING}warning:{WARNING:#} {message}");
 }
 
-/// Prints an error and its chain of causes to stderr.
 pub fn error(err: &anyhow::Error) {
     anstream::eprintln!("{PREFIX} {ERROR}error:{ERROR:#} {err}");
     for cause in err.chain().skip(1) {
@@ -47,7 +44,6 @@ pub fn check(outcome: Check, message: impl Display) {
     anstream::println!("{style}{mark}{style:#}  {message}");
 }
 
-/// Prints a section heading to stdout.
 pub fn heading(text: impl Display) {
     anstream::println!("{HEADER}{text}{HEADER:#}");
 }

@@ -10,7 +10,6 @@ use serde::Deserialize;
 /// The plan template's file name; never listed as a plan.
 pub const TEMPLATE_FILE: &str = "TEMPLATE.md";
 
-/// A plan file and what its frontmatter says.
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub file_name: String,
@@ -124,7 +123,6 @@ fn parse(file_name: String, text: &str) -> Plan {
     }
 }
 
-/// Splits `---`-delimited frontmatter from the rest of the document.
 fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
     let Some(rest) = text
         .strip_prefix("---\n")
@@ -176,7 +174,6 @@ pub fn slugify(title: &str) -> String {
     slug
 }
 
-/// Fills in the plan template for a new plan.
 pub fn instantiate(template: &str, title: &str, today: &str, task: Option<&str>) -> String {
     let mut out = String::new();
     let mut title_done = false;

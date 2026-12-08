@@ -30,7 +30,7 @@ const BUILTIN_INSTALL_RULES: &[(&str, &str)] = &[
 
 /// A starter config with every setting commented out at its default.
 pub const STARTER: &str = r#"# workbay config. Every setting is optional; the values shown are the defaults.
-# Docs: https://github.com/mujudev/workbay#configuration
+# Docs: https://github.com/mujudev/workbay/blob/main/docs/configuration.md
 
 # Template for `wb init` when --template isn't given. `wb template ls` lists them.
 # template = "default"
@@ -190,7 +190,6 @@ impl Config {
         }
     }
 
-    /// Parses config file contents.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(toml::from_str(text)?)
     }
@@ -273,7 +272,6 @@ pub fn dir() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(".config").join("workbay"))
 }
 
-/// Where your own templates live.
 pub fn templates_dir() -> Result<PathBuf> {
     Ok(dir()?.join("templates"))
 }

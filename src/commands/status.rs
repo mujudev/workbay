@@ -124,7 +124,6 @@ fn row(
     row
 }
 
-/// The rows as an aligned table.
 pub fn table(rows: &[Row]) -> String {
     let cells: Vec<Vec<String>> = rows
         .iter()

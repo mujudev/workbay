@@ -17,17 +17,14 @@ fn gh() -> Command {
     Command::new(program)
 }
 
-/// Whether `gh` is installed and runs.
 pub fn is_available() -> bool {
     process::succeeds(gh().arg("--version")).unwrap_or(false)
 }
 
-/// Whether `gh` is logged in to GitHub.
 pub fn is_authenticated() -> bool {
     process::succeeds(gh().args(["auth", "status"])).unwrap_or(false)
 }
 
-/// The GitHub login of the account `gh` is logged in as.
 pub fn login() -> Result<String> {
     let login = process::output(gh().args(["api", "user", "-q", ".login"]))
         .context("couldn't get your GitHub login from gh (is it installed and logged in?)")?;
@@ -53,7 +50,6 @@ pub fn pull_request(dir: &Path, branch: &str) -> Option<String> {
     process::output(&mut cmd).ok()
 }
 
-/// Checks out pull request `number` in the worktree at `dir`.
 pub fn checkout_pull_request(dir: &Path, number: u32) -> Result<()> {
     let mut cmd = gh();
     cmd.current_dir(dir)

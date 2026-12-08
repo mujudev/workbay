@@ -125,7 +125,6 @@ pub struct Rendered {
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
-/// A template's name, source, and description, for listings.
 #[derive(Clone, Debug)]
 pub struct Info {
     pub name: String,
@@ -133,7 +132,6 @@ pub struct Info {
     pub description: String,
 }
 
-/// Output paths per layer.
 pub type LayerPaths = BTreeMap<String, Vec<String>>;
 
 /// How `wb upgrade` treats one file.
@@ -267,7 +265,6 @@ impl Template {
         Ok(Rendered { files })
     }
 
-    /// Output paths of the base files, and of each layer's files.
     pub fn output_paths(&self) -> Result<(Vec<String>, LayerPaths)> {
         let base = paths_of(&self.files)?;
         let mut layers = BTreeMap::new();
@@ -347,7 +344,6 @@ pub fn eject(name: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Creates a template in `dest` that inherits everything from `parent`.
 pub fn create_child(name: &str, parent: &str, dest: &Path) -> Result<()> {
     // Fail early if the parent doesn't exist.
     Template::load(parent)?;

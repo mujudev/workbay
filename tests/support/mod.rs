@@ -35,7 +35,6 @@ impl Env {
         Self { tmp }
     }
 
-    /// The test's scratch directory.
     pub fn path(&self) -> PathBuf {
         fs::canonicalize(self.tmp.path()).unwrap()
     }
@@ -129,7 +128,6 @@ impl Env {
     }
 }
 
-/// Reads a file to a string.
 pub fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_else(|err| panic!("couldn't read {}: {err}", path.display()))
 }

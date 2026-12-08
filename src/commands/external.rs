@@ -37,7 +37,6 @@ pub fn run(args: &[OsString]) -> Result<ExitCode> {
     Ok(ExitCode::from(code))
 }
 
-/// The first executable called `program` on PATH.
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     let paths = env::var_os("PATH")?;
     env::split_paths(&paths)

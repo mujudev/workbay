@@ -45,7 +45,6 @@ function wb
 end
 ";
 
-/// The integration script for `shell`.
 pub fn init_script(shell: ShellKind) -> String {
     match shell {
         ShellKind::Bash => POSIX_INIT.replace("SHELL", "bash"),
