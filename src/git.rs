@@ -44,7 +44,6 @@ pub struct Worktree {
     pub branch: Option<String>,
 }
 
-/// A `git` command that runs in `dir`.
 pub fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(dir);
@@ -75,16 +74,16 @@ pub fn clone(url: &str, dest: &Path, quiet: bool) -> Result<()> {
     cmd.arg("clone");
     if quiet {
         cmd.arg("--quiet").env("GIT_TERMINAL_PROMPT", "0");
-        cmd.arg(url).arg(dest);
+    }
+    cmd.arg("--").arg(url).arg(dest);
+    if quiet {
         process::output(&mut cmd)?;
     } else {
-        cmd.arg(url).arg(dest);
         process::run_visible(&mut cmd)?;
     }
     Ok(())
 }
 
-/// Fetches from origin, pruning deleted branches.
 pub fn fetch(dir: &Path) -> Result<()> {
     process::output(git_batch(dir).args(["fetch", "--quiet", "--prune", "origin"]))?;
     Ok(())
@@ -119,7 +118,6 @@ pub fn current_branch(dir: &Path) -> Result<Option<String>> {
     Ok((!branch.is_empty()).then_some(branch))
 }
 
-/// The number of changed files (as `git status --porcelain` counts them).
 pub fn change_count(dir: &Path, untracked: Untracked) -> Result<usize> {
     let mut cmd = git(dir);
     cmd.args(["status", "--porcelain"]);
@@ -196,29 +194,31 @@ fn parse_worktrees(text: &str) -> Vec<Worktree> {
     list
 }
 
-/// Creates a worktree at `path` from the repo at `main`.
 pub fn add_worktree(main: &Path, path: &Path, checkout: Checkout<'_>) -> Result<()> {
     let mut cmd = git(main);
     cmd.args(["worktree", "add", "--quiet"]);
     match checkout {
         Checkout::Existing { branch } => {
-            cmd.arg(path).arg(branch);
+            cmd.arg("--").arg(path).arg(branch);
         }
         Checkout::Track { branch, upstream } => {
-            cmd.args(["--track", "-b", branch]).arg(path).arg(upstream);
+            cmd.args(["--track", "-b", branch, "--"])
+                .arg(path)
+                .arg(upstream);
         }
         Checkout::NewBranch { branch, start } => {
-            cmd.args(["--no-track", "-b", branch]).arg(path).arg(start);
+            cmd.args(["--no-track", "-b", branch, "--"])
+                .arg(path)
+                .arg(start);
         }
         Checkout::Detached { start } => {
-            cmd.arg("--detach").arg(path).arg(start);
+            cmd.args(["--detach", "--"]).arg(path).arg(start);
         }
     }
     process::output(&mut cmd)?;
     Ok(())
 }
 
-/// Removes the worktree at `path`.
 pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
     let mut cmd = git(main);
     cmd.args(["worktree", "remove"]);
@@ -230,7 +230,6 @@ pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
     Ok(())
 }
 
-/// Deletes a local branch only if git considers it merged. Returns whether it did.
 pub fn delete_branch_if_merged(main: &Path, branch: &str) -> bool {
     process::succeeds(git(main).args(["branch", "-d", branch])).unwrap_or(false)
 }
@@ -282,13 +281,11 @@ pub fn ignored(dir: &Path, paths: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Runs `git init` in `dir`.
 pub fn init(dir: &Path) -> Result<()> {
     process::output(git(dir).args(["init", "--quiet"]))?;
     Ok(())
 }
 
-/// Stages exactly these paths.
 pub fn add(dir: &Path, paths: &[String]) -> Result<()> {
     if paths.is_empty() {
         return Ok(());
@@ -308,12 +305,10 @@ pub fn commit(dir: &Path, message: &str, paths: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Whether the repo has at least one commit.
 pub fn has_commits(dir: &Path) -> bool {
     process::succeeds(git(dir).args(["rev-parse", "--verify", "--quiet", "HEAD"])).unwrap_or(false)
 }
 
-/// The URL of a remote, if it exists.
 pub fn remote_url(dir: &Path, remote: &str) -> Option<String> {
     process::output(git(dir).args(["remote", "get-url", remote])).ok()
 }

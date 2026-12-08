@@ -24,7 +24,7 @@ use crate::config::Config;
 use crate::state::State;
 use crate::template::{Classifier, FileClass, Rendered, Template};
 use crate::workspace::Workspace;
-use crate::{json_merge, state, ui};
+use crate::{json_merge, state, ui, workspace};
 
 /// One change `wb upgrade` makes or reports.
 #[derive(Debug, PartialEq, Eq)]
@@ -83,6 +83,7 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
         );
     }
     vars::apply_overrides(&mut template_vars, &args.vars)?;
+    vars::validate_builtin(&template_vars)?;
 
     let new = template.render(&layers, &template_vars)?;
     let baseline = state::read_baseline(&root)?;
@@ -168,6 +169,13 @@ fn plan(
     let mut plan = Plan::default();
 
     for (path, new_contents) in &new.files {
+        if workspace::reject_symlinks(root, Path::new(path)).is_err() {
+            plan.actions.push(Action::Review {
+                path: path.clone(),
+                detail: "symlink; not touched".to_owned(),
+            });
+            continue;
+        }
         let class = classifier.classify(path);
         let current = read_optional(&root.join(path))?;
         let old = old_files.get(path);
@@ -333,6 +341,7 @@ fn apply(root: &Path, actions: &[Action]) -> Result<()> {
         else {
             continue;
         };
+        workspace::reject_symlinks(root, Path::new(path))?;
         let target = root.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
@@ -346,6 +355,7 @@ fn apply(root: &Path, actions: &[Action]) -> Result<()> {
 /// Appends this upgrade's diff to `.workbay/upgrade.diff`, keeping anything from earlier
 /// upgrades that hasn't been reconciled yet.
 fn append_upgrade_diff(root: &Path, labels: &Labels, diff: &str) -> Result<()> {
+    workspace::reject_symlinks(root, &Path::new(state::DIR_NAME).join(state::UPGRADE_DIFF))?;
     let path = state::upgrade_diff_path(root);
     let mut text = read_optional(&path)?
         .map(|b| String::from_utf8_lossy(&b).into_owned())

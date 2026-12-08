@@ -27,6 +27,7 @@ pub fn run(args: &InitArgs) -> Result<()> {
         toml::Value::from(config.resolve_branch_prefix()?),
     );
     vars::apply_overrides(&mut template_vars, &args.vars)?;
+    vars::validate_builtin(&template_vars)?;
     let rendered = template.render(&layers, &template_vars)?;
 
     fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;

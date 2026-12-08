@@ -1,10 +1,11 @@
 //! Finding the workspace you're in, and the layout inside it.
 
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{env, fs, io};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
+use crate::commands::vars;
 use crate::manifest;
 use crate::manifest::Manifest;
 
@@ -29,7 +30,6 @@ impl Workspace {
         Self::open(&root)
     }
 
-    /// The workspace rooted at `root`.
     pub fn open(root: &Path) -> Result<Self> {
         let manifest = Manifest::load(&root.join(manifest::FILE_NAME))?;
         Ok(Self {
@@ -63,8 +63,8 @@ impl Workspace {
         self.root.join("notes").join("plans")
     }
 
-    /// The main clone of `repo`, or an error if it hasn't been cloned.
     pub fn require_clone(&self, repo: &str) -> Result<PathBuf> {
+        vars::validate_name("repo", repo)?;
         let dir = self.repo_dir(repo);
         if !dir.join(".git").exists() {
             bail!("no clone at repos/{repo} (add it with `wb repo add <url>`, or run `wb sync`)");
@@ -100,6 +100,28 @@ impl Workspace {
             Err(_) => path.to_string_lossy().into_owned(),
         }
     }
+}
+
+/// Fails if `relative`, or any directory on the way to it from `root`, is a symlink.
+/// Workspaces and worktrees can come from someone else's repo, where a symlink could
+/// point workbay's reads and writes at files outside them.
+pub fn reject_symlinks(root: &Path, relative: &Path) -> Result<()> {
+    let mut path = root.to_path_buf();
+    for component in relative.components() {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => bail!(
+                "{} is a symlink, and workbay doesn't follow symlinks here",
+                path.strip_prefix(root).unwrap_or(&path).display()
+            ),
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => {
+                return Err(err).with_context(|| format!("couldn't check {}", path.display()));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The nearest directory at or above `start` that holds a `workbay.toml`.

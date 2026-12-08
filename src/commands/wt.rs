@@ -12,7 +12,7 @@ use crate::config::{Config, InstallMode};
 use crate::git::Checkout;
 use crate::state::State;
 use crate::workspace::Workspace;
-use crate::{config, git, github, hooks, plans, process, shell, ui};
+use crate::{config, git, github, hooks, plans, process, shell, ui, workspace};
 
 pub fn run(command: &WtCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -181,6 +181,10 @@ fn copy_ignored_files(main: &Path, worktree: &Path, config: &Config) -> Result<(
         &mut candidates,
     )?;
     for relative in git::ignored(main, &candidates)? {
+        if let Err(err) = workspace::reject_symlinks(worktree, Path::new(&relative)) {
+            ui::warn(format_args!("didn't copy {relative}: {err:#}"));
+            continue;
+        }
         let target = worktree.join(&relative);
         if target.exists() {
             continue;

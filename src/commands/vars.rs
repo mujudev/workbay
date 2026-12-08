@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
-/// Applies `KEY=VALUE` overrides from the command line.
+use crate::config;
+
 pub fn apply_overrides(
     vars: &mut BTreeMap<String, toml::Value>,
     overrides: &[String],
@@ -25,8 +26,24 @@ pub fn apply_overrides(
     Ok(())
 }
 
-/// Checks a workspace or repo name: letters, digits, '.', '_' or '-', starting with a
-/// letter or digit.
+/// `name` and `branch_prefix` end up in paths, branch names, and JSON, so they're checked
+/// wherever they come from: the config, the command line, or a workspace's state.toml.
+pub fn validate_builtin(vars: &BTreeMap<String, toml::Value>) -> Result<()> {
+    if let Some(name) = vars.get("name") {
+        let name = name
+            .as_str()
+            .context("the `name` variable must be a string")?;
+        validate_name("workspace", name)?;
+    }
+    if let Some(prefix) = vars.get("branch_prefix") {
+        let prefix = prefix
+            .as_str()
+            .context("the `branch_prefix` variable must be a string")?;
+        config::validate_branch_prefix(prefix)?;
+    }
+    Ok(())
+}
+
 pub fn validate_name(kind: &str, name: &str) -> Result<()> {
     let mut chars = name.chars();
     let valid_start = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());

@@ -129,6 +129,7 @@ fn list(workspace: &Workspace, json: bool) -> Result<()> {
 }
 
 fn remove(workspace: &Workspace, name: &str, force: bool) -> Result<()> {
+    vars::validate_name("repo", name)?;
     let dir = workspace.repo_dir(name);
     let in_manifest = workspace.manifest.repo(name).is_some();
     if !in_manifest && !dir.exists() {

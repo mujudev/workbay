@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::template::Rendered;
+use crate::workspace;
 
-/// The state directory's name, at the workspace root.
 pub const DIR_NAME: &str = ".workbay";
 /// Where `wb upgrade` writes template changes it didn't apply.
 pub const UPGRADE_DIFF: &str = "upgrade.diff";
@@ -32,8 +32,8 @@ pub struct State {
 }
 
 impl State {
-    /// Loads `.workbay/state.toml` under `root`, if it exists.
     pub fn load(root: &Path) -> Result<Option<Self>> {
+        workspace::reject_symlinks(root, &Path::new(DIR_NAME).join(STATE_FILE))?;
         let path = root.join(DIR_NAME).join(STATE_FILE);
         match fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text)
@@ -44,8 +44,8 @@ impl State {
         }
     }
 
-    /// Writes `.workbay/state.toml` under `root`.
     pub fn save(&self, root: &Path) -> Result<()> {
+        workspace::reject_symlinks(root, &Path::new(DIR_NAME).join(STATE_FILE))?;
         let dir = root.join(DIR_NAME);
         fs::create_dir_all(&dir)?;
         let body = toml::to_string_pretty(self).context("couldn't serialize workspace state")?;
@@ -55,13 +55,12 @@ impl State {
     }
 }
 
-/// The path of `.workbay/upgrade.diff` under `root`.
 pub fn upgrade_diff_path(root: &Path) -> PathBuf {
     root.join(DIR_NAME).join(UPGRADE_DIFF)
 }
 
-/// Reads the baseline rendering, or `None` if the workspace has none.
 pub fn read_baseline(root: &Path) -> Result<Option<Rendered>> {
+    workspace::reject_symlinks(root, &Path::new(DIR_NAME).join(BASELINE_DIR))?;
     let base = root.join(DIR_NAME).join(BASELINE_DIR);
     if !base.is_dir() {
         return Ok(None);
@@ -73,8 +72,17 @@ pub fn read_baseline(root: &Path) -> Result<Option<Rendered>> {
 
 fn collect_files(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
     for entry in fs::read_dir(dir).with_context(|| format!("couldn't read {}", dir.display()))? {
-        let path = entry?.path();
-        if path.is_dir() {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            bail!(
+                "{} is a symlink; the template baseline shouldn't have any, so workbay won't \
+                 follow it. Restore .workbay/baseline/ from git, or delete it to upgrade without one",
+                path.display()
+            );
+        }
+        if file_type.is_dir() {
             collect_files(base, &path, files)?;
         } else {
             let relative = path
@@ -89,6 +97,7 @@ fn collect_files(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>)
 
 /// Replaces the baseline with `rendered`.
 pub fn write_baseline(root: &Path, rendered: &Rendered) -> Result<()> {
+    workspace::reject_symlinks(root, &Path::new(DIR_NAME).join(BASELINE_DIR))?;
     let base = root.join(DIR_NAME).join(BASELINE_DIR);
     if base.exists() {
         fs::remove_dir_all(&base).with_context(|| format!("couldn't clear {}", base.display()))?;

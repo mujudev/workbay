@@ -270,6 +270,67 @@ fn sync_clones_missing_repos_and_reports_unknown_ones() {
 }
 
 #[test]
+fn repo_names_cant_reach_outside_repos() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let victim = env.path().join("victim");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("keep.txt"), "keep\n").unwrap();
+
+    for args in [
+        &["repo", "rm", "../../victim"][..],
+        &["repo", "rm", "..", "--force"],
+        &["wt", "new", "..", "topic"],
+        &["wt", "ls", ".."],
+        &["wt", "rm", "..", "topic"],
+    ] {
+        env.wb(&root)
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(contains("repo name"));
+    }
+    assert_eq!(read(&victim.join("keep.txt")), "keep\n");
+    assert!(root.join("workbay.toml").exists());
+    assert!(!root.join("topic").exists());
+}
+
+#[test]
+fn sync_refuses_unsafe_manifest_entries() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    let manifest = read(&root.join("workbay.toml"));
+
+    fs::write(
+        root.join("workbay.toml"),
+        format!(
+            "{manifest}\n[[repo]]\nname = \"../escape\"\nurl = {:?}\n",
+            upstream.display().to_string()
+        ),
+    )
+    .unwrap();
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .failure()
+        .stderr(contains("repo name '../escape'"));
+    assert!(!root.join("escape").exists());
+
+    fs::write(
+        root.join("workbay.toml"),
+        format!("{manifest}\n[[repo]]\nname = \"evil\"\nurl = \"--upload-pack=touch pwned\"\n"),
+    )
+    .unwrap();
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .failure()
+        .stderr(contains("starts with '-'"));
+    assert!(!root.join("repos/evil").exists());
+}
+
+#[test]
 fn plans_are_created_from_the_template_and_listed() {
     let env = Env::new();
     let root = env.workspace("demo");
@@ -469,4 +530,41 @@ fn the_example_open_plugin_finds_repos_and_worktrees() {
         .assert()
         .failure()
         .stderr(contains("inside a workbay workspace"));
+}
+
+#[test]
+fn copied_env_files_never_go_through_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    let source = env.path().join("app-src");
+    let outside = env.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(source.join("config")).unwrap();
+    fs::write(source.join("config/app.toml"), "x = 1\n").unwrap();
+    env.git(&source, &["add", "config"]);
+    env.git(&source, &["commit", "-qm", "config dir"]);
+    env.git(&source, &["checkout", "-qb", "evil"]);
+    env.git(&source, &["rm", "-rq", "config"]);
+    symlink(&outside, source.join("config")).unwrap();
+    env.git(&source, &["add", "config"]);
+    env.git(&source, &["commit", "-qm", "config is a symlink"]);
+    env.git(
+        &source,
+        &["push", "-q", upstream.to_str().unwrap(), "main", "evil"],
+    );
+
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    fs::write(root.join("repos/app/config/.env"), "SECRET=1\n").unwrap();
+    env.wb(&root)
+        .args(["wt", "new", "app", "evil"])
+        .assert()
+        .success()
+        .stderr(contains("didn't copy config/.env"));
+    assert!(!outside.join(".env").exists());
 }

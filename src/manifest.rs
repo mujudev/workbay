@@ -4,11 +4,12 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
-/// The manifest's file name, at the workspace root.
+use crate::commands::vars;
+
 pub const FILE_NAME: &str = "workbay.toml";
 
 #[derive(Clone, Debug, Deserialize)]
@@ -18,7 +19,6 @@ pub struct Manifest {
     pub repos: Vec<Repo>,
 }
 
-/// The `[workspace]` table.
 #[derive(Clone, Debug, Deserialize)]
 pub struct WorkspaceTable {
     pub name: String,
@@ -32,7 +32,6 @@ fn default_template() -> String {
     "default".to_owned()
 }
 
-/// One `[[repo]]` entry.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Repo {
     pub name: String,
@@ -44,21 +43,37 @@ pub struct Repo {
 }
 
 impl Manifest {
-    /// Reads and parses the manifest at `path`.
     pub fn load(path: &Path) -> Result<Self> {
         let text = fs::read_to_string(path)
             .with_context(|| format!("couldn't read {}", path.display()))?;
-        toml::from_str(&text)
-            .with_context(|| format!("invalid workspace manifest {}", path.display()))
+        let manifest: Self = toml::from_str(&text)
+            .with_context(|| format!("invalid workspace manifest {}", path.display()))?;
+        manifest
+            .validate()
+            .with_context(|| format!("invalid workspace manifest {}", path.display()))?;
+        Ok(manifest)
     }
 
-    /// The repo entry called `name`, if any.
+    /// A workspace can come from someone else's repo, so its manifest is untrusted input:
+    /// names become paths under repos/, and URLs become `git clone` arguments.
+    fn validate(&self) -> Result<()> {
+        for repo in &self.repos {
+            vars::validate_name("repo", &repo.name)?;
+            if repo.url.starts_with('-') {
+                bail!(
+                    "the url of repo '{}' starts with '-', so git would read it as an option",
+                    repo.name
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn repo(&self, name: &str) -> Option<&Repo> {
         self.repos.iter().find(|repo| repo.name == name)
     }
 }
 
-/// Writes a new manifest for a workspace.
 pub fn create(path: &Path, name: &str, template: &str, layers: &[String]) -> Result<()> {
     let layer_list: Vec<String> = layers.iter().map(|l| quote(l)).collect();
     let text = format!(
@@ -79,7 +94,6 @@ pub fn create(path: &Path, name: &str, template: &str, layers: &[String]) -> Res
     fs::write(path, text).with_context(|| format!("couldn't write {}", path.display()))
 }
 
-/// Adds `repo` to the manifest, or updates the entry with the same name.
 pub fn upsert_repo(path: &Path, repo: &Repo) -> Result<()> {
     let mut doc = read_document(path)?;
     let list = repo_list(&mut doc)?;
@@ -96,7 +110,6 @@ pub fn upsert_repo(path: &Path, repo: &Repo) -> Result<()> {
     write_document(path, &doc)
 }
 
-/// Removes the entry called `name`. Returns whether there was one.
 pub fn remove_repo(path: &Path, name: &str) -> Result<bool> {
     let mut doc = read_document(path)?;
     let list = repo_list(&mut doc)?;
