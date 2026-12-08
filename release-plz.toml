@@ -1,0 +1,16 @@
+# release-plz: https://release-plz.dev/docs/config
+#
+# On every push to main, release-plz opens (or updates) a "release PR" that bumps the
+# version in Cargo.toml and adds the new CHANGELOG.md entries, both worked out from the
+# Conventional Commit messages since the last release. Merging that PR publishes the
+# crate to crates.io and pushes the `vX.Y.Z` tag, which starts the binary release in
+# .github/workflows/release.yml. See RELEASING.md.
+
+[workspace]
+# Release only when a release PR is merged, never on an ordinary push.
+release_always = false
+# dist creates the GitHub Release, with binaries and installers, from the tag.
+git_release_enable = false
+# cargo-semver-checks checks library APIs; workbay is a binary.
+semver_check = false
+pr_labels = ["release"]

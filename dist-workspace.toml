@@ -1,0 +1,29 @@
+# Release builds: https://opensource.axo.dev/cargo-dist/
+# On a version tag (vX.Y.Z), .github/workflows/release.yml builds `wb` for every target,
+# creates the GitHub Release with a curl installer, and updates the Homebrew formula.
+# After editing this file, run `dist generate` to regenerate the workflow.
+
+[workspace]
+members = ["cargo:."]
+
+[dist]
+# The dist version CI uses (Cargo.toml SemVer syntax)
+cargo-dist-version = "0.34.0"
+ci = "github"
+# A `curl | sh` installer and a Homebrew formula
+installers = ["shell", "homebrew"]
+# Homebrew tap the formula is pushed to: `brew install mujudev/tap/workbay`
+tap = "mujudev/homebrew-tap"
+publish-jobs = ["homebrew"]
+# macOS (Apple Silicon, Intel) and Linux (arm64, x86_64, and a static x86_64 build).
+# Windows isn't supported yet.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+]
+# Where the shell installer puts `wb`: the first of these that works
+install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
+install-updater = false

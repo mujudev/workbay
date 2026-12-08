@@ -6,6 +6,7 @@ rust-version = "1.89"
 description = "Scaffold and manage multi-repo workspaces for you and your coding agents"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/mujudev/workbay"
+homepage = "https://github.com/mujudev/workbay#readme"
 readme = "README.md"
 keywords = ["workspace", "worktree", "git", "agents", "cli"]
 categories = ["command-line-utilities", "development-tools"]
@@ -74,3 +75,8 @@ must_use_candidate = "allow"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
