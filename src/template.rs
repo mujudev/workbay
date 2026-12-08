@@ -756,6 +756,22 @@ mod tests {
     }
 
     #[test]
+    fn optional_variables_can_be_tested_with_is_defined() {
+        let env = environment();
+        let template = "{% if team is defined %}team={{ team }}{% else %}no team{% endif %}.\n";
+        let without = env
+            .render_str(template, render_context(&BTreeMap::new(), &[]))
+            .unwrap();
+        assert_eq!(without, "no team.\n");
+        let vars = BTreeMap::from([("team".to_owned(), toml::Value::from("core"))]);
+        assert_eq!(
+            env.render_str(template, render_context(&vars, &[]))
+                .unwrap(),
+            "team=core.\n"
+        );
+    }
+
+    #[test]
     fn classifier_follows_the_rules() {
         let template = Template::load("default").unwrap();
         let classifier = template.classifier().unwrap();
