@@ -1,0 +1,20 @@
+# workbay: guide for coding agents
+
+workbay is a Rust CLI (`wb`) that scaffolds and manages multi-repo workspaces for people and their coding agents. Read README.md for what it does and CONTRIBUTING.md for how we work. This file is the short version for agents.
+
+## Commands
+
+- `just check`: everything CI runs. Run it before you say a change is done.
+- `just fmt`: format (needs nightly rustfmt: `rustup toolchain install nightly --component rustfmt`).
+- `cargo test <name>`: one test. `cargo run -- <args>`: run `wb` from the checkout.
+
+## Rules
+
+- Follow the [Google Rust style guide](https://google.github.io/styleguide/rustguide.html); CONTRIBUTING.md lists the rules tools don't enforce. clippy runs pedantic with warnings as errors.
+- Every user-visible behavior gets an integration test in `tests/` (see `tests/support/mod.rs` for the isolated environment). Bug fixes start with a failing test.
+- Data goes to stdout; notes, warnings, and errors go to stderr through `src/ui.rs`.
+- Error messages say what failed and what the user can do about it.
+- Nothing user- or company-specific: no hardcoded paths, accounts, trackers, or tools. Make it configurable (`src/config.rs`) or leave it to the template's `AGENTS.md`.
+- The built-in template is in `templates/default/`. Its dotfiles use `dot_` names and rendered files end in `.jinja` (see docs/templates.md), so nothing in it is picked up as configuration for this repo.
+- Commit messages are Conventional Commits (`feat:`, `fix:`, `docs:`, ...); they drive versioning and the changelog. Don't bump versions or edit CHANGELOG.md by hand: release-plz does (RELEASING.md).
+- Changing `dist-workspace.toml` means running `dist generate` and committing `.github/workflows/release.yml` with it.

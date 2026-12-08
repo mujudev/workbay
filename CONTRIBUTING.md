@@ -1,0 +1,87 @@
+# Contributing to workbay
+
+## Setup
+
+You need:
+
+- [Rust](https://rustup.rs) (stable; the version in `rust-version` in Cargo.toml or newer)
+- [just](https://github.com/casey/just), the task runner: `brew install just`
+- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and [typos](https://github.com/crate-ci/typos): `brew install cargo-deny typos-cli`
+
+Then, once per clone:
+
+```sh
+just setup
+```
+
+That installs nightly rustfmt (formatting only; everything else builds on stable) and turns on the git hooks in `.githooks/`:
+
+- **commit-msg** rejects messages that aren't [Conventional Commits](#commit-messages).
+- **pre-commit** checks formatting and runs clippy.
+- **pre-push** runs everything CI runs (`just check`).
+
+## Everyday commands
+
+```sh
+just            # list recipes
+just fmt        # format
+just check      # what CI runs: fmt-check, lint, test, deny, typos
+just test       # tests only
+cargo run -- status        # run wb from the checkout
+just install    # install this checkout's wb into ~/.cargo/bin
+```
+
+## Code style
+
+workbay follows the [Google Rust style guide](https://google.github.io/styleguide/rustguide.html). rustfmt and clippy (pedantic, with warnings as errors) enforce most of it. In review, look for what tools can't check:
+
+- **Imports:** one `use` per module (rustfmt merges them). Types and traits are imported unqualified; functions are called through their module (`fs::write`, not a bare `write`). Import traits inside the function that uses them unless the file uses them throughout. No glob imports outside `use super::*` in tests.
+- **Errors:** `Result` with `anyhow::Context` for anything that can fail at runtime, with messages that say what failed and what to do about it. `panic!` (via `expect`) only for violated invariants, and `expect` over `unwrap`.
+- **Types:** prefer an `enum` to a `bool` parameter whose meaning isn't obvious at the call site (`git::Force::Yes`, not `true`). Take `&str`, `&[T]`, and `&Path` rather than owned or boxed types.
+- **Traits:** only for generics or `dyn`, not to organize code.
+- **Iterators:** keep chains short; a `for` loop is often clearer.
+- **Output:** results go to stdout (paths, tables, JSON); notes, warnings, and errors go to stderr through `ui`, so scripts and the shell integration can read stdout.
+
+## Project layout
+
+```text
+src/
+├── main.rs            argument parsing and dispatch
+├── cli.rs             every command, flag, and its help text
+├── commands/          one module per command
+├── config.rs          ~/.config/workbay/config.toml
+├── workspace.rs       finding the workspace and its layout
+├── manifest.rs        workbay.toml (edited in place, comments kept)
+├── state.rs           .workbay/: template baseline and variables
+├── template.rs        loading, inheriting, and rendering templates
+├── json_merge.rs      three-way JSON merge for `wb upgrade`
+├── plans.rs           plan frontmatter
+├── git.rs, github.rs  git and gh, run as programs
+└── ...
+templates/default/     the built-in template, embedded in the binary
+tests/                 integration tests that run the real binary
+docs/                  user documentation beyond the README
+```
+
+## Tests
+
+- Unit tests live next to the code (`#[cfg(test)] mod tests`).
+- Integration tests in `tests/` run `wb` in temporary directories with an isolated home, config, and git identity, against local bare repos (see `tests/support/mod.rs`). They never touch the network or your real config. Add one for every user-visible behavior.
+- For a bug, write the failing test first.
+
+## Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org): `type(optional scope): summary`, under 100 characters. The type decides the next version and the changelog section:
+
+| Type | Use for | Version bump (before 1.0) |
+|---|---|---|
+| `feat` | A user-visible feature | minor (0.1.0 → 0.2.0) |
+| `fix` | A user-visible bug fix | patch (0.1.0 → 0.1.1) |
+| `perf` | Faster, same behavior | patch |
+| `docs`, `test`, `refactor`, `style`, `build`, `ci`, `chore` | Everything else | patch, and left out of the changelog where it doesn't matter to users |
+
+Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for changes that break existing workspaces, configs, or templates.
+
+## Pull requests
+
+CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, and a commit-message check. Keep PRs to one change; a PR's commits should each pass `just check`.
