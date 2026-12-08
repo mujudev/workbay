@@ -6,7 +6,7 @@ You need:
 
 - [Rust](https://rustup.rs) (stable; the version in `rust-version` in Cargo.toml or newer)
 - [just](https://github.com/casey/just), the task runner: `brew install just`
-- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and [typos](https://github.com/crate-ci/typos): `brew install cargo-deny typos-cli`
+- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), [typos](https://github.com/crate-ci/typos), and [ShellCheck](https://www.shellcheck.net): `brew install cargo-deny typos-cli shellcheck`
 
 Then, once per clone:
 
@@ -25,7 +25,7 @@ That installs nightly rustfmt (formatting only; everything else builds on stable
 ```sh
 just            # list recipes
 just fmt        # format
-just check      # what CI runs: fmt-check, lint, test, deny, typos
+just check      # what CI runs: fmt-check, lint, test, deny, typos, shellcheck
 just test       # tests only
 cargo run -- status        # run wb from the checkout
 just install    # install this checkout's wb into ~/.cargo/bin
@@ -61,6 +61,7 @@ src/
 templates/default/     the built-in template, embedded in the binary
 tests/                 integration tests that run the real binary
 docs/                  user documentation beyond the README
+examples/              AGENTS.md Tools snippets and an example plugin
 ```
 
 ## Tests
@@ -84,4 +85,4 @@ Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for chang
 
 ## Pull requests
 
-CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, and a commit-message check. Keep PRs to one change; a PR's commits should each pass `just check`.
+CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, ShellCheck, and a commit-message check. Keep PRs to one change; a PR's commits should each pass `just check`.

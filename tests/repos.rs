@@ -400,3 +400,73 @@ fn unknown_commands_run_plugins_from_path() {
         .failure()
         .stderr(contains("no `wb-nope` on your PATH"));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_example_open_plugin_finds_repos_and_worktrees() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // A fake gh that reports how it was called. `gh pr view` succeeds only when
+    // FAKE_PR_URL is set, like a branch with an open pull request.
+    let bin = env.path().join("fake-bin");
+    fs::create_dir_all(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        "#!/bin/sh\n\
+         if [ \"$1 $2\" = \"pr view\" ]; then\n\
+           [ -n \"${FAKE_PR_URL:-}\" ] || exit 1\n\
+           echo \"$FAKE_PR_URL\"; exit 0\n\
+         fi\n\
+         echo \"gh $* in $(pwd -P)\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
+    let path = format!(
+        "{}:{}:{}",
+        plugins.display(),
+        bin.display(),
+        std::env::var("PATH").unwrap()
+    );
+    let open = |dir: &Path| {
+        let mut cmd = env.wb(dir);
+        cmd.arg("open").env("PATH", &path);
+        cmd
+    };
+
+    let repo = root.join("repos/app");
+    open(&root)
+        .args(["app", "--print"])
+        .assert()
+        .success()
+        .stdout(format!("gh browse --no-browser in {}\n", repo.display()));
+    open(&root)
+        .args(["app/fix-login", "--print"])
+        .assert()
+        .success()
+        .stdout(contains("gh browse --branch tester/fix-login --no-browser"));
+    open(&root.join("worktrees/app/fix-login/"))
+        .arg("--print")
+        .env("FAKE_PR_URL", "https://github.com/acme/app/pull/7")
+        .assert()
+        .success()
+        .stdout("https://github.com/acme/app/pull/7\n");
+    open(&root)
+        .arg("--print")
+        .assert()
+        .failure()
+        .stderr(contains("not in a repo or worktree"));
+    open(&root)
+        .arg("nope")
+        .assert()
+        .failure()
+        .stderr(contains("no repo or worktree there"));
+    open(&env.path())
+        .assert()
+        .failure()
+        .stderr(contains("inside a workbay workspace"));
+}

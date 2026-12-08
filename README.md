@@ -151,11 +151,13 @@ When the template changes, because you upgraded workbay or edited your own templ
 
 ## Plugins
 
-`wb <name> [args]` runs `wb-<name> [args]` from your PATH, the way `git` and `cargo` handle subcommands they don't know. Plugins get `WORKBAY_ROOT` (inside a workspace) and `WORKBAY_VERSION`. Write them in any language. For example, `wb-tickets` could print the open tickets for the current workspace from your tracker's API.
+`wb <name> [args]` runs `wb-<name> [args]` from your PATH, the way `git` and `cargo` handle subcommands they don't know. Plugins get `WORKBAY_ROOT` (inside a workspace) and `WORKBAY_VERSION`. Write them in any language. [`examples/plugins/wb-open`](examples/plugins/wb-open) is a short one to copy from: `wb open` opens the pull request for the worktree you're in, or the repo's GitHub page.
 
 ## Your tools
 
 workbay doesn't integrate with any particular task tracker, wiki, notes app, or chat tool. Teams reach the same tools in different ways (an API, an MCP server, a CLI, or local files), so the default `AGENTS.md` has a **Tools** section for you, or your agent, to describe yours. The Claude Code `/catchup` and `/wrap` commands follow whatever that section says.
+
+[`examples/tools/`](examples/tools/) has ready-to-paste entries for Linear, Jira, GitHub Issues, Notion, Obsidian, Confluence, Slack, and a plain Markdown task list, each for the ways you might reach it (an MCP server, a CLI, an API, or local files).
 
 ## Contributing
 

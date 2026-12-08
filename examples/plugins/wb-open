@@ -1,0 +1,74 @@
+#!/bin/sh
+#
+# wb-open: open a repo's or worktree's GitHub page from a workbay workspace.
+#
+# Usage:
+#   wb open                     the repo or worktree you're in
+#   wb open <repo>              the repo's page
+#   wb open <repo>/<worktree>   the worktree's pull request, or its branch if there's no PR
+#   wb open --print [...]       print the URL instead of opening it
+#
+# An example workbay plugin: copy it to a directory on your PATH, make it executable
+# (chmod +x), and `wb open` runs it. workbay runs `wb-<name>` for any command it doesn't
+# know, with WORKBAY_ROOT set to the workspace root (when you're in a workspace) and
+# WORKBAY_VERSION to its version. This one needs git and the GitHub CLI, gh.
+
+set -eu
+
+die() {
+  echo "wb open: $*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+print=0
+target=""
+for arg in "$@"; do
+  case "$arg" in
+    -p | --print) print=1 ;;
+    -h | --help) usage; exit 0 ;;
+    -*) die "unknown option $arg (see wb open --help)" ;;
+    *)
+      [ -z "$target" ] || die "name at most one <repo> or <repo>/<worktree>"
+      target="$arg"
+      ;;
+  esac
+done
+
+[ -n "${WORKBAY_ROOT:-}" ] || die "run this inside a workbay workspace"
+command -v gh >/dev/null 2>&1 || die "needs the GitHub CLI, gh (https://cli.github.com)"
+root="$(cd "$WORKBAY_ROOT" && pwd -P)"
+
+case "$target" in
+  "") dir="$(git rev-parse --show-toplevel 2>/dev/null)" || dir="" ;;
+  */*) dir="$root/worktrees/$target" ;;
+  *) dir="$root/repos/$target" ;;
+esac
+[ -n "$dir" ] && [ -d "$dir" ] || die "no repo or worktree there; name one: wb open <repo>[/<worktree>]"
+cd "$dir"
+dir="$(pwd -P)"
+
+case "$dir" in
+  "$root"/repos/*) kind=repo ;;
+  "$root"/worktrees/*) kind=worktree ;;
+  *) die "you're not in a repo or worktree; name one: wb open <repo>[/<worktree>]" ;;
+esac
+branch="$(git branch --show-current)"
+
+if [ "$kind" = worktree ] && [ -n "$branch" ]; then
+  # gh finds the pull request for the current branch, including ones from forks.
+  if url="$(gh pr view --json url --jq .url 2>/dev/null)"; then
+    if [ "$print" -eq 1 ]; then echo "$url"; else gh pr view --web; fi
+  elif [ "$print" -eq 1 ]; then
+    gh browse --branch "$branch" --no-browser
+  else
+    gh browse --branch "$branch"
+  fi
+elif [ "$print" -eq 1 ]; then
+  gh browse --no-browser
+else
+  gh browse
+fi

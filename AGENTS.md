@@ -18,3 +18,4 @@ workbay is a Rust CLI (`wb`) that scaffolds and manages multi-repo workspaces fo
 - The built-in template is in `templates/default/`. Its dotfiles use `dot_` names and rendered files end in `.jinja` (see docs/templates.md), so nothing in it is picked up as configuration for this repo.
 - Commit messages are Conventional Commits (`feat:`, `fix:`, `docs:`, ...); they drive versioning and the changelog. Don't bump versions or edit CHANGELOG.md by hand: release-plz does (RELEASING.md).
 - Changing `dist-workspace.toml` means running `dist generate` and committing `.github/workflows/release.yml` with it.
+- `examples/plugins/` scripts are tested in `tests/repos.rs` and linted with ShellCheck; keep both passing when you change them.
