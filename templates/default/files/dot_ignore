@@ -1,0 +1,3 @@
+# Search tools (ripgrep, fd, and most agents' search) skip these. They stay tracked in git.
+# .workbay/ holds a snapshot of the template, which would duplicate every search hit.
+.workbay/

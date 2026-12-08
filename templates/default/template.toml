@@ -1,0 +1,40 @@
+# The built-in workbay template.
+#
+# To customize it, start a template that inherits from this one with
+# `wb template new <name>` and override only the files you need, or copy it whole
+# with `wb template eject default --as <name>`.
+#
+# Layout:
+#   files/            rendered into every workspace
+#   layers/<layer>/   rendered when the layer is enabled (`layers` in workbay.toml)
+#
+# File names: a path component starting with `dot_` becomes `.` (dot_claude -> .claude),
+# and a `.jinja` suffix means the file is a MiniJinja template; the suffix is dropped.
+# Other files are copied byte for byte. A `.jinja` file that renders to nothing
+# is skipped.
+
+description = "Agent-ready workspace: AGENTS.md, notes, plans, and a repo/worktree layout"
+default_layers = ["claude"]
+
+[layers.claude]
+description = "Claude Code: CLAUDE.md, .claude/settings.json (permissions and a session-start brief), /catchup, /wrap, and an engineer agent"
+
+# How `wb upgrade` treats each file, matched by output path. Files not listed here
+# belong to the workspace: created if missing, otherwise never overwritten. The
+# template's changes to them go to .workbay/upgrade.diff for a person or agent to
+# reconcile.
+[upgrade]
+# Owned by the template: overwritten with the new version.
+managed = [
+  "CLAUDE.md",
+  ".ignore",
+  "**/.gitkeep",
+  "notes/plans/TEMPLATE.md",
+  ".claude/commands/**",
+  ".claude/skills/**",
+]
+# JSON merged three ways: the template's additions and removals apply, the
+# workspace's own changes stay, and values both sides changed go to upgrade.diff.
+merge = [".claude/settings.json"]
+# Created once, never touched again.
+init_only = []

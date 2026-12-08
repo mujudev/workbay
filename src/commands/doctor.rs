@@ -1,0 +1,246 @@
+//! `wb doctor`: check your setup and the current workspace, and say how to fix what's
+//! wrong. Exits non-zero only for problems that break workbay.
+
+use std::env;
+use std::process::ExitCode;
+
+use anyhow::Result;
+
+use crate::commands::external;
+use crate::config::Config;
+use crate::state::State;
+use crate::template::Template;
+use crate::ui::Check;
+use crate::workspace::Workspace;
+use crate::{config, git, github, plans, shell, state, ui, workspace};
+
+const MIN_GIT: (u32, u32) = (2, 17);
+
+pub fn run() -> Result<ExitCode> {
+    let mut report = Report::default();
+    tools(&mut report);
+    println!();
+    let config = settings(&mut report);
+    if let Some(root) = workspace::find_root(&env::current_dir()?) {
+        println!();
+        current_workspace(&mut report, &root, config.as_ref());
+    }
+    Ok(if report.failures > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+#[derive(Default)]
+struct Report {
+    failures: usize,
+}
+
+impl Report {
+    fn check(&mut self, outcome: Check, message: impl std::fmt::Display) {
+        if outcome == Check::Fail {
+            self.failures += 1;
+        }
+        ui::check(outcome, message);
+    }
+}
+
+fn tools(report: &mut Report) {
+    ui::heading("Tools");
+    match git::version() {
+        Some(version) if version >= MIN_GIT => {
+            report.check(Check::Ok, format_args!("git {}.{}", version.0, version.1));
+        }
+        Some(version) => report.check(
+            Check::Fail,
+            format_args!(
+                "git {}.{} is too old; workbay needs {}.{} or newer",
+                version.0, version.1, MIN_GIT.0, MIN_GIT.1
+            ),
+        ),
+        None => report.check(Check::Fail, "git isn't installed or doesn't run"),
+    }
+    if !github::is_available() {
+        report.check(
+            Check::Warn,
+            "gh isn't installed: PR status, `wb wt new --pr`, and `wb backup` need it (https://cli.github.com)",
+        );
+    } else if !github::is_authenticated() {
+        report.check(Check::Warn, "gh isn't logged in: run `gh auth login`");
+    } else {
+        report.check(Check::Ok, "gh is installed and logged in");
+    }
+    match external::find_on_path("wb") {
+        Some(path) => report.check(
+            Check::Ok,
+            format_args!("wb is on your PATH ({})", path.display()),
+        ),
+        None => report.check(
+            Check::Warn,
+            "wb isn't on your PATH, so agent hooks that run `wb brief` will fail",
+        ),
+    }
+    if shell::is_active() {
+        report.check(Check::Ok, "shell integration is active");
+    } else {
+        report.check(
+            Check::Warn,
+            "shell integration isn't active: add `eval \"$(wb shell-init zsh)\"` (or bash/fish) to your shell's rc file so wb can change directory",
+        );
+    }
+    let plugins = external::plugins();
+    if !plugins.is_empty() {
+        report.check(Check::Ok, format_args!("plugins: {}", plugins.join(", ")));
+    }
+}
+
+fn settings(report: &mut Report) -> Option<Config> {
+    ui::heading("Config");
+    let path = match config::path() {
+        Ok(path) => path,
+        Err(err) => {
+            report.check(Check::Fail, format_args!("{err:#}"));
+            return None;
+        }
+    };
+    let config = match Config::load() {
+        Ok(config) => config,
+        Err(err) => {
+            report.check(Check::Fail, format_args!("{err:#}"));
+            return None;
+        }
+    };
+    if path.exists() {
+        report.check(Check::Ok, format_args!("config file {}", path.display()));
+    } else {
+        report.check(
+            Check::Ok,
+            "no config file, so the defaults apply (`wb config init` writes one)",
+        );
+    }
+    match Template::load(&config.template) {
+        Ok(template) => report.check(
+            Check::Ok,
+            format_args!(
+                "default template '{}' ({})",
+                template.name,
+                template.source.describe()
+            ),
+        ),
+        Err(err) => report.check(Check::Fail, format_args!("default template: {err:#}")),
+    }
+    if let Ok(prefix) = env::var("WORKBAY_BRANCH_PREFIX") {
+        report.check(
+            Check::Ok,
+            format_args!("branch prefix '{prefix}' (from WORKBAY_BRANCH_PREFIX)"),
+        );
+    } else if let Some(prefix) = &config.branch_prefix {
+        report.check(
+            Check::Ok,
+            format_args!("branch prefix '{prefix}' (from config)"),
+        );
+    } else if let Ok(login) = github::login() {
+        report.check(
+            Check::Ok,
+            format_args!("branch prefix '{login}' (your GitHub login)"),
+        );
+    } else {
+        report.check(
+            Check::Warn,
+            "no branch prefix: set `branch_prefix` in your config, or log in to gh",
+        );
+    }
+    Some(config)
+}
+
+fn current_workspace(report: &mut Report, root: &std::path::Path, config: Option<&Config>) {
+    let workspace = match Workspace::open(root) {
+        Ok(workspace) => workspace,
+        Err(err) => {
+            ui::heading("Workspace");
+            report.check(Check::Fail, format_args!("{err:#}"));
+            return;
+        }
+    };
+    ui::heading(format_args!(
+        "Workspace {} ({})",
+        workspace.name(),
+        root.display()
+    ));
+    match State::load(root) {
+        Ok(Some(state)) if state.workbay_version == env!("CARGO_PKG_VERSION") => {
+            report.check(Check::Ok, "template baseline is current");
+        }
+        Ok(Some(state)) => report.check(
+            Check::Warn,
+            format_args!(
+                "last rendered by workbay {}; run `wb upgrade` for template changes",
+                state.workbay_version
+            ),
+        ),
+        Ok(None) => report.check(
+            Check::Warn,
+            "no template baseline yet; run `wb upgrade` to record one",
+        ),
+        Err(err) => report.check(Check::Fail, format_args!("{err:#}")),
+    }
+    let table = &workspace.manifest.workspace;
+    match Template::load(&table.template).and_then(|t| {
+        t.choose_layers(table.layers.as_deref(), &[], &[])
+            .map(|_| t)
+    }) {
+        Ok(template) => report.check(
+            Check::Ok,
+            format_args!("template '{}' and its layers load", template.name),
+        ),
+        Err(err) => report.check(Check::Fail, format_args!("{err:#}")),
+    }
+    if state::upgrade_diff_path(root).exists() {
+        report.check(
+            Check::Warn,
+            format_args!(
+                "{}/{} has template changes to reconcile",
+                state::DIR_NAME,
+                state::UPGRADE_DIFF
+            ),
+        );
+    }
+    let missing: Vec<&str> = workspace
+        .manifest
+        .repos
+        .iter()
+        .filter(|repo| !workspace.repo_dir(&repo.name).join(".git").exists())
+        .map(|repo| repo.name.as_str())
+        .collect();
+    if missing.is_empty() {
+        report.check(
+            Check::Ok,
+            format_args!("{} repo(s) cloned", workspace.manifest.repos.len()),
+        );
+    } else {
+        report.check(
+            Check::Warn,
+            format_args!("not cloned: {}; run `wb sync`", missing.join(", ")),
+        );
+    }
+    match plans::load_all(&workspace.plans_dir()) {
+        Ok(plans) => {
+            for plan in plans {
+                if let Some(problem) = plan.problem {
+                    report.check(
+                        Check::Warn,
+                        format_args!("notes/plans/{}: {problem}", plan.file_name),
+                    );
+                }
+            }
+        }
+        Err(err) => report.check(Check::Warn, format_args!("couldn't read plans: {err:#}")),
+    }
+    if config.is_none() {
+        report.check(
+            Check::Warn,
+            "skipped config-dependent checks because the config didn't load",
+        );
+    }
+}

@@ -1,0 +1,133 @@
+# {{ name }}: agent operating manual
+
+This file is the entrypoint for every agent working in this workspace. Read it in full before doing anything else.
+
+## About this workspace
+
+- **Workspace:** {{ name }}
+- **Scope:** One line describing what belongs in this workspace and what doesn't.
+
+README.md is the human-facing summary (goals, status, repos, links). This file is how we work.
+
+## Tools
+
+<!--
+List the tools this project uses and how agents should reach them, so every session
+uses them the same way. Say how to access each one (API, MCP server, CLI, local files)
+and any conventions. For example:
+
+- Task tracker: Linear, team ENG, through the Linear MCP server. One task per plan.
+- Notes: Obsidian vault at ~/notes/work. Link relevant pages from notes/references/.
+- Wiki: Notion, through its API. Specs live under "Engineering / Specs".
+- Chat: Slack, #eng-team. Ask before posting anything.
+-->
+
+- **Task tracker:** none yet.
+
+## Start of a session
+
+1. Run `wb brief` for a snapshot of open plans, repos, and worktrees{% if "claude" in layers %} (Claude Code sessions get it automatically at start){% endif %}.
+2. Read README.md for goals and current status.
+3. Read the plan relevant to your task in `notes/plans/`.
+4. Check `notes/references/` before searching the web for something we've already collected.
+{% if "claude" in layers %}
+
+The user runs `/catchup` for a full briefing and `/wrap` to close out a session. Both live in `.claude/commands/`.
+{% endif %}
+
+## Layout
+
+- `workbay.toml`: the workspace manifest. Lists the repos this workspace uses, with why we need each one. Managed by `wb`.
+- `repos/<repo>/`: main clones (gitignored). Reference only: never edit or switch branches here.
+- `worktrees/<repo>/<slug>/`: git worktrees (gitignored), one per task. All repo changes happen here.
+- `notes/`: working notes. Write findings here when they'll matter later, not only in chat.
+- `notes/decisions.md`: append-only log of decisions and why we made them.
+- `notes/references/`: reference material (docs, links, specs, prior art).
+- `notes/plans/`: execution plans, named `YYYY-MM-DD-short-title.md`, from `notes/plans/TEMPLATE.md`.
+- `scripts/`: helper scripts specific to this project.
+{% if "claude" in layers %}
+- `.claude/`: Claude Code settings, commands, and agents. `agents/engineer.md` is the main agent.
+{% endif %}
+- `.workbay/`: bookkeeping for `wb upgrade` (template baseline and version). Don't edit by hand.
+
+## How we work
+
+- Understand before changing: read the relevant code, its tests, and recent history first.
+- For anything non-trivial, write a plan before implementing (see Plans below).
+- Make small, focused changes that follow each repo's existing conventions. Each repo's own AGENTS.md or CLAUDE.md overrides this file for work inside that repo.
+- Run the repo's tests, linters, and type checks after changes. Report failures honestly, with the output.
+- Put reusable helpers in `scripts/`.
+
+## Working in repos
+
+Several agents may be working in this workspace at once. Worktrees keep them apart.
+
+- **Check first.** Run `wb status` before starting repo work. Don't touch a worktree that another plan owns (the PLAN column).
+- **One task, one worktree.** Create one with `wb wt new <repo> <topic>`.{% if branch_prefix %} New branches get the prefix `{{ branch_prefix }}/` (`{{ branch_prefix }}/<topic>`).{% endif %} For someone else's PR, use `wb wt new <repo> --pr <number>` (works for forks too). An existing branch name is checked out as is.
+- **Record it.** Add the repo, branch, and worktree path to the `repos:` block of your plan. That's how `wb status` and other agents know who owns what.
+- **Never edit `repos/<repo>`.** It stays on the default branch so `wb sync` can keep it current and new worktrees start from a fresh base.
+- **Dependencies are per worktree.** `wb wt new` copies gitignored `.env` files from the main clone and prints the install command (or runs it with `--install`).
+- **One set of local services per repo.** Only one worktree of a repo runs dev servers, local databases, or Docker Compose at a time, since they share ports and container names. Stop them before handing off.
+- **New repos** go through `wb repo add <url> --why "reason"` so `workbay.toml` stays complete.
+- **Cleaning up.** `wb wt rm <repo> <slug>` removes a worktree. It refuses if there are uncommitted changes or commits not on a remote. Don't pass `--force` without the user's yes.
+
+## Plans
+
+- **Start from the template.** Run `wb plan new "Short title"`, which copies `notes/plans/TEMPLATE.md` to `notes/plans/YYYY-MM-DD-short-title.md`, then fill it in.
+- **One plan per task.** If the project uses a task tracker (see Tools), the task tracks that the work exists and its status; the plan holds the steps. Put the task's link in `task:`, and keep the task's status in step with the plan's `status`.
+- **Only the main session updates the task tracker.** Subagents report status changes back instead of updating tasks themselves.
+- **Keep it current as you go**, not at the end: `status`, `updated`, the step checklist, and the `repos:` block (add the PR URL once it's open).
+- **Log progress.** Append a dated entry to the Progress log whenever you stop, hit something surprising, or change course. Write it so another agent could pick up the work cold.
+- **Copy durable decisions** into `notes/decisions.md` with a link back to the plan.
+- **Finished plans stay put.** Set `status: done` (or `abandoned`) and fill in Outcome. Don't move or rename them: other notes and tasks link to these paths.
+
+## Testing
+
+Prefer test-driven development wherever it's practical.
+
+**Greenfield work** (new project, module, or feature with no existing code to build on):
+
+1. **Proof of concept, no tests.** Build the smallest thing that proves the approach works. Optimize for learning speed, not code quality.
+2. **Refine and validate the POC, with tests.** Harden the POC and write tests that pin down the behavior we actually need. Record what we learned (dead ends, surprises, the real requirements) in the plan or `notes/`.
+3. **Start over for the real implementation, tests first.** Using the lessons from steps 1 and 2, write the tests first, watch them fail, then implement against them. Don't copy the POC forward; it's reference material, not a foundation.
+
+**Existing code:**
+
+1. Find and read the existing tests for the area you're changing.
+2. If coverage is thin or the tests are brittle, extend and harden them first, so they pass against the current behavior.
+3. Add tests for the new behavior, watch them fail, then make the change.
+
+If TDD isn't practical for a change (exploratory spikes, pure config, UI tweaks with no test harness), say so in the plan and describe how the change was verified instead.
+
+## Git safety
+
+- Never force-push, rewrite shared history, or push to a default branch without asking.
+- Confirm before anything destructive or outward-facing: deleting data, deploying, posting to GitHub, chat, or a tracker, publishing packages.
+- Never commit secrets.
+
+## Committing workspace changes
+
+The workspace is its own git repo, separate from the repos in `worktrees/`. Its history is how we see the project and the workspace evolve, so commit to it as you go.
+
+- **When:** at natural checkpoints. A plan created or updated, notes written, an approved AGENTS.md or agent-configuration change, a template upgrade, the end of a session.
+- **Only your own files.** Stage paths explicitly (`git add notes/plans/2026-01-01-foo.md`). Never `git add -A` or `git add .`: other agents may have half-finished files in the workspace.
+- **Message prefixes**, so history can be filtered by area:
+  - `plan:` plans in `notes/plans/`
+  - `notes:` working notes and `notes/decisions.md`
+  - `refs:` reference material in `notes/references/`
+  - `readme:` README.md
+  - `scripts:` `scripts/`
+  - `workspace:` AGENTS.md, agent configuration, `workbay.toml`, template upgrades
+- **Repo work is separate.** Commits in `worktrees/` follow that repo's conventions and never mix with workspace commits.
+- **Backup.** `wb backup` pushes the workspace to its remote, creating a private GitHub repo the first time.{% if "claude" in layers %} `/wrap` runs it when the workspace has a remote.{% endif %} Nothing secret goes in the workspace: no keys, tokens, or customer data beyond what the work needs.
+
+No changelog: `git log` is the record of what changed, and `git log --grep '^workspace:'` shows how the workspace itself evolved. For *why*, add an entry to `notes/decisions.md` whenever we make a choice someone might later question (an approach picked over another, a scope cut, a convention adopted).
+
+## Evolving the workspace
+
+The workspace should grow with the project. When you learn something durable, capture it:
+
+- **Edit freely:** `notes/`, `notes/plans/`, `notes/references/`, `scripts/`, and README.md (status, repos, links).
+- **Propose first, edit after approval:** AGENTS.md and agent configuration{% if "claude" in layers %} (anything in `.claude/`){% endif %}. These shape every future session, so show the user the change and get a yes before writing it.
+
+**Template upgrades.** `wb upgrade` brings in changes from the workbay template: it updates the files the template owns, and writes the template's changes to files this workspace owns to `.workbay/upgrade.diff`. If that file exists, bring each change into the workspace's copy without losing our own edits (with the user's approval for AGENTS.md and agent configuration), then delete the file.

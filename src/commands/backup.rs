@@ -1,0 +1,58 @@
+//! `wb backup`: push the workspace to its remote. The first time, when there's no
+//! remote, create a GitHub repo for it (private by default) with gh.
+
+use anyhow::{Result, bail};
+
+use crate::cli::BackupArgs;
+use crate::commands::vars;
+use crate::config::Config;
+use crate::workspace::Workspace;
+use crate::{git, github, ui};
+
+pub fn run(args: &BackupArgs) -> Result<()> {
+    let workspace = Workspace::discover()?;
+    let config = Config::load()?;
+    push_or_create(&workspace, &config, args.name.as_deref())
+}
+
+/// Pushes to `origin`, or creates the GitHub repo (named `name`, default the workspace
+/// name) and pushes to it.
+pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>) -> Result<()> {
+    let root = &workspace.root;
+    if !git::has_commits(root) {
+        bail!("the workspace has no commits yet; commit first");
+    }
+    if let Some(url) = git::remote_url(root, "origin") {
+        if name.is_some() {
+            bail!(
+                "the workspace already has a remote ({url}); --name only applies when creating one"
+            );
+        }
+        ui::note(format_args!("pushing to {url}"));
+        return git::push(root);
+    }
+    if !github::is_available() {
+        bail!(
+            "creating a backup repo needs the GitHub CLI, gh (https://cli.github.com); \
+             or add a remote yourself with `git remote add origin <url>` and run `wb backup` again"
+        );
+    }
+    let owner = match &config.backup.owner {
+        Some(owner) => owner.clone(),
+        None => github::login()?,
+    };
+    let name = name.unwrap_or(workspace.name());
+    vars::validate_name("repo", name)?;
+    let full_name = format!("{owner}/{name}");
+    let visibility = config.backup.visibility.as_str();
+    github::create_repo(
+        root,
+        &full_name,
+        visibility,
+        &format!("Workspace: {name} (made with workbay)"),
+    )?;
+    ui::note(format_args!(
+        "backed up to https://github.com/{full_name} ({visibility})"
+    ));
+    Ok(())
+}

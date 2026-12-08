@@ -1,5 +1,63 @@
 //! `wb`: scaffold and manage multi-repo workspaces for you and your coding agents.
 
-fn main() {
-    println!("wb {}", env!("CARGO_PKG_VERSION"));
+mod cli;
+mod commands;
+mod config;
+mod git;
+mod github;
+mod hooks;
+mod json_merge;
+mod manifest;
+mod parallel;
+mod plans;
+mod process;
+mod shell;
+mod state;
+mod template;
+mod ui;
+mod workspace;
+
+use std::env;
+use std::process::ExitCode;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+use crate::cli::{Cli, Command};
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(code) => code,
+        Err(err) => {
+            ui::error(&err);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<ExitCode> {
+    if let Some(dir) = &cli.directory {
+        env::set_current_dir(dir).with_context(|| format!("can't change to {}", dir.display()))?;
+    }
+    match &cli.command {
+        Command::Init(args) => commands::init::run(args)?,
+        Command::Upgrade(args) => commands::upgrade::run(args)?,
+        Command::Status(args) => commands::status::run(args)?,
+        Command::Brief => commands::brief::run(),
+        Command::Sync(args) => commands::sync::run(args)?,
+        Command::Repo(command) => commands::repo::run(command)?,
+        Command::Wt(command) => commands::wt::run(command)?,
+        Command::Plan(command) => commands::plan::run(command)?,
+        Command::Backup(args) => commands::backup::run(args)?,
+        Command::Cd(args) => commands::nav::cd(args)?,
+        Command::Root => commands::nav::root()?,
+        Command::Config(command) => commands::configure::run(command)?,
+        Command::Template(command) => commands::templates::run(command)?,
+        Command::Doctor => return commands::doctor::run(),
+        Command::Completions(args) => commands::completions::completions(args.shell),
+        Command::ShellInit(args) => commands::completions::shell_init(args.shell),
+        Command::External(args) => return commands::external::run(args),
+    }
+    Ok(ExitCode::SUCCESS)
 }

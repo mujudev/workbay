@@ -1,0 +1,171 @@
+//! `wb init`: create a workspace from a template.
+
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+
+use anyhow::{Context, Result, bail};
+
+use crate::cli::InitArgs;
+use crate::commands::{backup, vars};
+use crate::config::Config;
+use crate::state::State;
+use crate::template::Template;
+use crate::workspace::Workspace;
+use crate::{git, hooks, manifest, shell, state, ui};
+
+pub fn run(args: &InitArgs) -> Result<()> {
+    let config = Config::load()?;
+    let (root, name) = target(args.name.as_deref())?;
+
+    let template_name = args.template.as_deref().unwrap_or(&config.template);
+    let template = Template::load(template_name)?;
+    let layers = template.choose_layers(config.layers.as_deref(), &args.with, &args.without)?;
+    let mut template_vars = config.vars.clone();
+    template_vars.insert("name".to_owned(), toml::Value::from(name.as_str()));
+    template_vars.insert(
+        "branch_prefix".to_owned(),
+        toml::Value::from(config.resolve_branch_prefix()?),
+    );
+    vars::apply_overrides(&mut template_vars, &args.vars)?;
+    let rendered = template.render(&layers, &template_vars)?;
+
+    fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;
+    let mut written: Vec<String> = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    for (path, contents) in &rendered.files {
+        let target = root.join(path);
+        if target.exists() {
+            kept.push(path.clone());
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, contents)
+            .with_context(|| format!("couldn't write {}", target.display()))?;
+        written.push(path.clone());
+    }
+    manifest::create(
+        &root.join(manifest::FILE_NAME),
+        &name,
+        &template.name,
+        &layers,
+    )?;
+    let state = State {
+        workbay_version: env!("CARGO_PKG_VERSION").to_owned(),
+        template: template.name.clone(),
+        layers: layers.clone(),
+        vars: template_vars,
+    };
+    state.save(&root)?;
+    state::write_baseline(&root, &rendered)?;
+
+    let layer_text = if layers.is_empty() {
+        "no layers".to_owned()
+    } else {
+        format!("layers: {}", layers.join(", "))
+    };
+    ui::note(format_args!(
+        "created workspace {} (template {}, {layer_text})",
+        root.display(),
+        template.name
+    ));
+    if !kept.is_empty() {
+        ui::note(format_args!(
+            "kept {} existing file(s) as they were: {}",
+            kept.len(),
+            kept.join(", ")
+        ));
+    }
+
+    if !args.no_git {
+        commit_scaffold(&root, &written);
+    }
+    hooks::run(
+        "post_init",
+        &config.hooks.post_init,
+        &root,
+        &[
+            ("WORKBAY_ROOT", root.display().to_string()),
+            ("WORKBAY_NAME", name.clone()),
+        ],
+    );
+    if args.backup {
+        let workspace = Workspace::open(&root)?;
+        if let Err(err) = backup::push_or_create(&workspace, &config, None) {
+            ui::warn(format_args!("couldn't back up the workspace: {err:#}"));
+            ui::note("run `wb backup` in the workspace to retry");
+        }
+    }
+
+    println!("{}", root.display());
+    let moved = args.name.is_some() && shell::request_cd(&root)?;
+    ui::note("next steps:");
+    if args.name.is_some() && !moved {
+        ui::note(format_args!("  cd {name}"));
+    }
+    ui::note("  wb repo add <url> --why \"...\"   clone the repos you need");
+    ui::note("  wb wt new <repo> <topic>         start a task in its own worktree");
+    Ok(())
+}
+
+/// The new workspace's root directory and name: `./NAME`, or the current directory.
+fn target(name: Option<&str>) -> Result<(PathBuf, String)> {
+    let cwd = env::current_dir()?;
+    let (root, name) = if let Some(name) = name {
+        vars::validate_name("workspace", name)?;
+        let root = cwd.join(name);
+        if root.exists() && !is_empty_dir(&root)? {
+            bail!("{} already exists and isn't empty", root.display());
+        }
+        (root, name.to_owned())
+    } else {
+        let name = cwd
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .context("can't name a workspace at the filesystem root")?;
+        vars::validate_name("workspace", &name).context(
+            "the current directory's name can't be a workspace name; pass one: `wb init <name>`",
+        )?;
+        (cwd.clone(), name)
+    };
+    if root.join(manifest::FILE_NAME).exists() {
+        bail!(
+            "{} is already a workspace; run `wb upgrade` to update it",
+            root.display()
+        );
+    }
+    Ok((root, name))
+}
+
+fn is_empty_dir(path: &Path) -> Result<bool> {
+    if !path.is_dir() {
+        return Ok(false);
+    }
+    Ok(fs::read_dir(path)?.next().is_none())
+}
+
+/// `git init` (if needed) and commit exactly the files workbay created. Problems are
+/// warnings: the workspace is usable without the commit.
+fn commit_scaffold(root: &Path, written: &[String]) {
+    let result = (|| -> Result<()> {
+        if !root.join(".git").exists() {
+            git::init(root)?;
+        }
+        let mut paths: Vec<String> = written.to_vec();
+        paths.push(manifest::FILE_NAME.to_owned());
+        paths.push(state::DIR_NAME.to_owned());
+        git::add(root, &paths)?;
+        let message = format!(
+            "workspace: scaffold with workbay {}",
+            env!("CARGO_PKG_VERSION")
+        );
+        git::commit(root, &message, &paths)
+    })();
+    if let Err(err) = result {
+        ui::warn(format_args!("couldn't make the first commit: {err:#}"));
+        ui::note(
+            "the workspace is ready otherwise; check `git config user.email` and commit by hand",
+        );
+    }
+}

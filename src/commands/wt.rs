@@ -1,0 +1,374 @@
+//! `wb wt`: worktrees, one per task, under `worktrees/<repo>/<slug>/`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::{env, fs};
+
+use anyhow::{Context, Result, bail};
+use globset::{Glob, GlobSet, GlobSetBuilder};
+
+use crate::cli::{WtCommand, WtNewArgs};
+use crate::config::{Config, InstallMode};
+use crate::git::Checkout;
+use crate::state::State;
+use crate::workspace::Workspace;
+use crate::{config, git, github, hooks, plans, process, shell, ui};
+
+pub fn run(command: &WtCommand) -> Result<()> {
+    let workspace = Workspace::discover()?;
+    match command {
+        WtCommand::New(args) => new(&workspace, args),
+        WtCommand::Remove {
+            repo,
+            worktree,
+            force,
+        } => remove(&workspace, repo, worktree, *force),
+        WtCommand::List { repo } => list(&workspace, repo.as_deref()),
+    }
+}
+
+fn new(workspace: &Workspace, args: &WtNewArgs) -> Result<()> {
+    let config = Config::load()?;
+    let main = workspace.require_clone(&args.repo)?;
+    git::fetch(&main)?;
+    let default_branch = git::default_branch(&main)?;
+    let origin_default = format!("origin/{default_branch}");
+    let repo_worktrees = workspace.worktrees_dir().join(&args.repo);
+
+    let (path, branch) = if let Some(number) = args.pr {
+        if !github::is_available() {
+            bail!("--pr needs the GitHub CLI, gh (https://cli.github.com)");
+        }
+        let path = repo_worktrees.join(format!("pr-{number}"));
+        ensure_free(workspace, &path)?;
+        fs::create_dir_all(&repo_worktrees)?;
+        git::add_worktree(
+            &main,
+            &path,
+            Checkout::Detached {
+                start: &origin_default,
+            },
+        )?;
+        if let Err(err) = github::checkout_pull_request(&path, number) {
+            let _ = git::remove_worktree(&main, &path, git::Force::Yes);
+            return Err(err.context(format!("couldn't check out PR #{number}")));
+        }
+        let branch = git::current_branch(&path)?.unwrap_or_else(|| format!("pr-{number}"));
+        ui::note(format_args!(
+            "created worktree for PR #{number} (branch {branch})"
+        ));
+        (path, branch)
+    } else {
+        let requested = args
+            .branch
+            .as_deref()
+            .context("give a branch name or --pr <number>")?;
+        let (branch, slug) = branch_and_slug(workspace, &config, &main, requested)?;
+        let path = repo_worktrees.join(&slug);
+        ensure_free(workspace, &path)?;
+        fs::create_dir_all(&repo_worktrees)?;
+        let upstream = format!("origin/{branch}");
+        let checkout = if git::ref_exists(&main, &format!("refs/heads/{branch}")) {
+            Checkout::Existing { branch: &branch }
+        } else if git::ref_exists(&main, &format!("refs/remotes/{upstream}")) {
+            Checkout::Track {
+                branch: &branch,
+                upstream: &upstream,
+            }
+        } else {
+            Checkout::NewBranch {
+                branch: &branch,
+                start: args.base.as_deref().unwrap_or(&origin_default),
+            }
+        };
+        if args.base.is_some() && !matches!(checkout, Checkout::NewBranch { .. }) {
+            ui::warn(format_args!(
+                "{branch} already exists, so --base was ignored"
+            ));
+        }
+        git::add_worktree(&main, &path, checkout)?;
+        ui::note(format_args!("created worktree for {branch}"));
+        (path, branch)
+    };
+
+    copy_ignored_files(&main, &path, &config)?;
+    install_dependencies(&path, &config, args)?;
+    let relative = workspace.relative(&path);
+    hooks::run(
+        "post_worktree",
+        &config.hooks.post_worktree,
+        &path,
+        &[
+            ("WORKBAY_ROOT", workspace.root.display().to_string()),
+            ("WORKBAY_NAME", workspace.name().to_owned()),
+            ("WORKBAY_REPO", args.repo.clone()),
+            ("WORKBAY_BRANCH", branch.clone()),
+            ("WORKBAY_WORKTREE", path.display().to_string()),
+        ],
+    );
+    ui::note(format_args!(
+        "record this in your plan: repo={} branch={branch} worktree={relative}",
+        args.repo
+    ));
+    println!("{}", path.display());
+    shell::request_cd(&path)?;
+    Ok(())
+}
+
+/// The branch to check out and the worktree directory name. Existing branches are used
+/// as is; new ones get the branch prefix.
+fn branch_and_slug(
+    workspace: &Workspace,
+    config: &Config,
+    main: &Path,
+    requested: &str,
+) -> Result<(String, String)> {
+    let exists = git::ref_exists(main, &format!("refs/heads/{requested}"))
+        || git::ref_exists(main, &format!("refs/remotes/origin/{requested}"));
+    if exists {
+        return Ok((requested.to_owned(), slugify(requested)));
+    }
+    let prefix = branch_prefix(workspace, config)?;
+    if prefix.is_empty() {
+        return Ok((requested.to_owned(), slugify(requested)));
+    }
+    let prefix_slash = format!("{prefix}/");
+    let topic = requested.strip_prefix(&prefix_slash).unwrap_or(requested);
+    Ok((format!("{prefix_slash}{topic}"), slugify(topic)))
+}
+
+/// The prefix recorded for this workspace, unless `WORKBAY_BRANCH_PREFIX` overrides it.
+fn branch_prefix(workspace: &Workspace, config: &Config) -> Result<String> {
+    if env::var_os("WORKBAY_BRANCH_PREFIX").is_none()
+        && let Some(state) = State::load(&workspace.root)?
+        && let Some(prefix) = state
+            .vars
+            .get("branch_prefix")
+            .and_then(toml::Value::as_str)
+    {
+        config::validate_branch_prefix(prefix)?;
+        return Ok(prefix.to_owned());
+    }
+    config.resolve_branch_prefix()
+}
+
+fn slugify(branch: &str) -> String {
+    branch.replace('/', "-")
+}
+
+fn ensure_free(workspace: &Workspace, path: &Path) -> Result<()> {
+    if path.exists() {
+        bail!("{} already exists", workspace.relative(path));
+    }
+    Ok(())
+}
+
+/// Copies gitignored files like `.env` from the main clone, since a fresh worktree
+/// doesn't have them. Only ignored files: an untracked-but-not-ignored file would show
+/// up as uncommitted work.
+fn copy_ignored_files(main: &Path, worktree: &Path, config: &Config) -> Result<()> {
+    if config.worktree.copy.is_empty() || config.worktree.copy_depth == 0 {
+        return Ok(());
+    }
+    let patterns = name_patterns(&config.worktree.copy)?;
+    let mut candidates = Vec::new();
+    find_files(
+        main,
+        main,
+        1,
+        config.worktree.copy_depth,
+        &patterns,
+        &mut candidates,
+    )?;
+    for relative in git::ignored(main, &candidates)? {
+        let target = worktree.join(&relative);
+        if target.exists() {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(main.join(&relative), &target)
+            .with_context(|| format!("couldn't copy {relative}"))?;
+        ui::note(format_args!("copied {relative}"));
+    }
+    Ok(())
+}
+
+fn name_patterns(patterns: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        builder.add(
+            Glob::new(pattern)
+                .with_context(|| format!("invalid pattern '{pattern}' in worktree.copy"))?,
+        );
+    }
+    Ok(builder.build()?)
+}
+
+fn find_files(
+    base: &Path,
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    patterns: &GlobSet,
+    found: &mut Vec<String>,
+) -> Result<()> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if file_type.is_dir() {
+            if depth < max_depth && name != ".git" && name != "node_modules" {
+                find_files(base, &path, depth + 1, max_depth, patterns, found)?;
+            }
+        } else if file_type.is_file() && patterns.is_match(&name) {
+            let relative = path
+                .strip_prefix(base)
+                .expect("walked paths are under the base");
+            found.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Ok(())
+}
+
+fn install_dependencies(worktree: &Path, config: &Config, args: &WtNewArgs) -> Result<()> {
+    let Some(command) = config.install_command(worktree) else {
+        return Ok(());
+    };
+    let run = if args.install {
+        true
+    } else if args.no_install {
+        false
+    } else {
+        match config.worktree.install {
+            InstallMode::Always => true,
+            InstallMode::Never => return Ok(()),
+            InstallMode::Suggest => false,
+        }
+    };
+    if run {
+        ui::note(format_args!("running: {command}"));
+        process::run_visible(
+            Command::new("sh")
+                .arg("-c")
+                .arg(&command)
+                .current_dir(worktree),
+        )?;
+    } else if !args.no_install {
+        ui::note(format_args!(
+            "dependencies aren't installed; run `{command}` in the worktree (or pass --install)"
+        ));
+    }
+    Ok(())
+}
+
+fn remove(workspace: &Workspace, repo: &str, target: &str, force: bool) -> Result<()> {
+    let main = workspace.require_clone(repo)?;
+    let direct = workspace.worktrees_dir().join(repo).join(target);
+    let path: PathBuf = if direct.is_dir() {
+        direct
+    } else {
+        // Accept a branch name too: find the worktree that has it checked out.
+        git::worktrees(&main)?
+            .into_iter()
+            .skip(1)
+            .find(|worktree| worktree.branch.as_deref() == Some(target))
+            .map(|worktree| worktree.path)
+            .with_context(|| format!("no worktree '{target}' for {repo} (see `wb wt ls {repo}`)"))?
+    };
+    if same_path(&path, &main) {
+        bail!("refusing to remove the main clone of {repo}");
+    }
+
+    let branch = git::current_branch(&path)?;
+    let label = branch
+        .clone()
+        .unwrap_or_else(|| "the detached worktree".to_owned());
+    if !force {
+        let changes = git::change_count(&path, git::Untracked::Include)?;
+        if changes > 0 {
+            bail!("{label} has {changes} uncommitted change(s); commit them or pass --force");
+        }
+        let unpushed = git::unpushed_commits(&path)?;
+        if unpushed > 0 {
+            bail!("{label} has {unpushed} commit(s) not on any remote; push them or pass --force");
+        }
+    }
+
+    let relative = workspace.relative(&path);
+    let shell_inside = env::current_dir().is_ok_and(|cwd| is_within(&cwd, &path));
+    git::remove_worktree(
+        &main,
+        &path,
+        if force {
+            git::Force::Yes
+        } else {
+            git::Force::No
+        },
+    )?;
+    ui::note(format_args!("removed worktree {relative}"));
+    if let Some(branch) = &branch {
+        // A safe delete keeps branches git doesn't consider merged (e.g. squash merges).
+        if git::delete_branch_if_merged(&main, branch) {
+            ui::note(format_args!("deleted merged local branch {branch}"));
+        } else {
+            ui::note(format_args!(
+                "kept local branch {branch} (delete it with `git branch -D` once you're sure)"
+            ));
+        }
+    }
+    let _ = fs::remove_dir(workspace.worktrees_dir().join(repo));
+    if shell_inside {
+        shell::request_cd(&workspace.root)?;
+    }
+    Ok(())
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+fn is_within(path: &Path, dir: &Path) -> bool {
+    match (fs::canonicalize(path), fs::canonicalize(dir)) {
+        (Ok(path), Ok(dir)) => path.starts_with(dir),
+        _ => false,
+    }
+}
+
+fn list(workspace: &Workspace, repo: Option<&str>) -> Result<()> {
+    let repos = match repo {
+        Some(repo) => {
+            workspace.require_clone(repo)?;
+            vec![repo.to_owned()]
+        }
+        None => workspace.cloned_repos()?,
+    };
+    let plans = plans::load_all(&workspace.plans_dir())?;
+    let mut rows = Vec::new();
+    for repo in &repos {
+        for worktree in git::worktrees(&workspace.repo_dir(repo))?
+            .into_iter()
+            .skip(1)
+        {
+            let relative = workspace.relative(&worktree.path);
+            let plan = plans::owner(&plans, &relative, worktree.branch.as_deref())
+                .unwrap_or_else(|| "-".to_owned());
+            let branch = worktree.branch.unwrap_or_else(|| "(detached)".to_owned());
+            rows.push(vec![repo.clone(), branch, relative, plan]);
+        }
+    }
+    if rows.is_empty() {
+        ui::note("no worktrees yet; create one with `wb wt new <repo> <topic>`");
+        return Ok(());
+    }
+    anstream::print!("{}", ui::table(&["REPO", "BRANCH", "PATH", "PLAN"], &rows));
+    Ok(())
+}

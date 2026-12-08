@@ -1,0 +1,338 @@
+//! Creating, upgrading, and customizing workspaces.
+
+mod support;
+
+use std::fs;
+
+use predicates::str::contains;
+use support::{Env, read};
+
+#[test]
+fn init_creates_a_committed_workspace() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .assert()
+        .success()
+        .stdout(contains("demo"))
+        .stderr(contains("created workspace"));
+    let root = env.path().join("demo");
+    for file in [
+        "AGENTS.md",
+        "README.md",
+        "CLAUDE.md",
+        ".claude/settings.json",
+        ".claude/commands/wrap.md",
+        "workbay.toml",
+        ".workbay/state.toml",
+        ".workbay/baseline/AGENTS.md",
+        "notes/plans/TEMPLATE.md",
+        "notes/decisions.md",
+        "repos/.gitkeep",
+    ] {
+        assert!(root.join(file).exists(), "missing {file}");
+    }
+    let agents = read(&root.join("AGENTS.md"));
+    assert!(agents.starts_with("# demo: agent operating manual"));
+    assert!(agents.contains("`tester/<topic>`"));
+    let settings = read(&root.join(".claude/settings.json"));
+    assert!(settings.contains("Bash(git push origin tester/*)"));
+
+    let log = env.git(&root, &["log", "--format=%s"]);
+    assert!(log.starts_with("workspace: scaffold with workbay"), "{log}");
+    assert_eq!(env.git(&root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn init_without_the_claude_layer_is_agent_neutral() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "plain", "--without", "claude"])
+        .assert()
+        .success();
+    let root = env.path().join("plain");
+    assert!(!root.join("CLAUDE.md").exists());
+    assert!(!root.join(".claude").exists());
+    let agents = read(&root.join("AGENTS.md"));
+    assert!(
+        !agents.contains(".claude") && !agents.contains("/catchup"),
+        "{agents}"
+    );
+    assert!(read(&root.join("workbay.toml")).contains("layers = []"));
+}
+
+#[test]
+fn init_refuses_existing_directories_and_workspaces() {
+    let env = Env::new();
+    fs::create_dir_all(env.path().join("taken")).unwrap();
+    fs::write(env.path().join("taken/file"), "x").unwrap();
+    env.wb(&env.path())
+        .args(["init", "taken"])
+        .assert()
+        .failure()
+        .stderr(contains("isn't empty"));
+
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .arg("init")
+        .assert()
+        .failure()
+        .stderr(contains("already a workspace"));
+    env.wb(&env.path())
+        .args(["init", "bad/name"])
+        .assert()
+        .failure()
+        .stderr(contains("must be letters"));
+    env.wb(&env.path())
+        .args(["init", "x", "--with", "nope"])
+        .assert()
+        .failure()
+        .stderr(contains("has no layer 'nope'"));
+}
+
+#[test]
+fn init_adopts_the_current_directory_and_keeps_existing_files() {
+    let env = Env::new();
+    let root = env.path().join("existing");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "my readme\n").unwrap();
+    env.wb(&root)
+        .arg("init")
+        .assert()
+        .success()
+        .stderr(contains("kept 1 existing file(s)"));
+    assert_eq!(read(&root.join("README.md")), "my readme\n");
+    assert!(root.join("AGENTS.md").exists());
+    assert!(read(&root.join("workbay.toml")).contains("name = \"existing\""));
+    // The README wasn't created by workbay, so it isn't in the scaffold commit.
+    assert!(
+        env.git(&root, &["status", "--porcelain"])
+            .contains("README.md")
+    );
+}
+
+#[test]
+fn commands_outside_a_workspace_say_how_to_start() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .arg("status")
+        .assert()
+        .failure()
+        .stderr(contains("wb init <name>"));
+    // brief runs from agent hooks, so it reports problems instead of failing.
+    env.wb(&env.path())
+        .arg("brief")
+        .assert()
+        .success()
+        .stdout(contains("not inside a workspace"));
+}
+
+#[test]
+fn upgrade_applies_template_changes_and_keeps_workspace_edits() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("Already up to date"));
+
+    // Pretend the workspace was built from an older template that lacked a permission,
+    // a line in AGENTS.md, and had a different CLAUDE.md. Then edit the workspace.
+    let baseline = root.join(".workbay/baseline");
+    let settings =
+        read(&baseline.join(".claude/settings.json")).replace("      \"Bash(just *)\",\n", "");
+    fs::write(baseline.join(".claude/settings.json"), &settings).unwrap();
+    fs::write(
+        root.join(".claude/settings.json"),
+        settings.replace(
+            "\"Bash(make)\",",
+            "\"Bash(make)\",\n      \"Bash(mytool *)\",",
+        ),
+    )
+    .unwrap();
+    let helper_line = "- Put reusable helpers in `scripts/`.\n";
+    let old_agents = read(&baseline.join("AGENTS.md")).replace(helper_line, "");
+    fs::write(baseline.join("AGENTS.md"), &old_agents).unwrap();
+    fs::write(
+        root.join("AGENTS.md"),
+        old_agents.replace("none yet", "Linear"),
+    )
+    .unwrap();
+    fs::write(baseline.join("CLAUDE.md"), "old\n").unwrap();
+    fs::write(root.join("CLAUDE.md"), "old\n").unwrap();
+
+    env.wb(&root)
+        .args(["upgrade", "--dry-run"])
+        .assert()
+        .success()
+        .stdout(contains("Dry run"))
+        .stdout(contains("merged    .claude/settings.json"));
+    assert_eq!(
+        read(&root.join("CLAUDE.md")),
+        "old\n",
+        "dry run wrote files"
+    );
+
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("updated   CLAUDE.md"))
+        .stdout(contains("merged    .claude/settings.json"))
+        .stdout(contains("review    AGENTS.md"));
+    assert_eq!(read(&root.join("CLAUDE.md")), "@AGENTS.md\n");
+    let settings = read(&root.join(".claude/settings.json"));
+    assert!(
+        settings.contains("Bash(just *)") && settings.contains("Bash(mytool *)"),
+        "{settings}"
+    );
+    let agents = read(&root.join("AGENTS.md"));
+    assert!(
+        agents.contains("Linear") && !agents.contains(helper_line),
+        "owned file was rewritten"
+    );
+    let diff = read(&root.join(".workbay/upgrade.diff"));
+    assert!(
+        diff.contains(&format!("+{}", helper_line.trim_end())),
+        "{diff}"
+    );
+
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("Already up to date"));
+    env.wb(&root)
+        .arg("brief")
+        .assert()
+        .success()
+        .stdout(contains("upgrade.diff has template changes"));
+}
+
+#[test]
+fn upgrade_adds_a_newly_enabled_layer() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo", "--without", "claude"])
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    let manifest = read(&root.join("workbay.toml")).replace("layers = []", "layers = [\"claude\"]");
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("added     CLAUDE.md"));
+    assert!(root.join(".claude/settings.json").exists());
+}
+
+#[test]
+fn custom_templates_inherit_and_override() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["template", "new", "mine"])
+        .assert()
+        .success();
+    let template = env.config_dir().join("templates/mine");
+    fs::write(
+        template.join("files/EXTRA.md.jinja"),
+        "# {{ name }} for {{ team }}\n",
+    )
+    .unwrap();
+    fs::write(
+        template.join("files/README.md.jinja"),
+        "# {{ name }}, my way\n",
+    )
+    .unwrap();
+
+    env.wb(&env.path())
+        .args(["template", "show", "mine"])
+        .assert()
+        .success()
+        .stdout(contains("inherits from: default"))
+        .stdout(contains("EXTRA.md"));
+    env.wb(&env.path())
+        .args(["init", "demo", "--template", "mine", "--var", "team=core"])
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    assert_eq!(read(&root.join("EXTRA.md")), "# demo for core\n");
+    assert_eq!(read(&root.join("README.md")), "# demo, my way\n");
+    assert!(
+        root.join("AGENTS.md").exists(),
+        "inherited files are missing"
+    );
+
+    // A missing variable is an error, not an empty string.
+    env.wb(&env.path())
+        .args(["init", "other", "--template", "mine"])
+        .assert()
+        .failure()
+        .stderr(contains("undefined"));
+}
+
+#[test]
+fn template_eject_copies_the_builtin() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["template", "eject", "default", "--as", "copy"])
+        .assert()
+        .success();
+    let copy = env.config_dir().join("templates/copy");
+    assert!(copy.join("template.toml").exists());
+    assert!(copy.join("files/AGENTS.md.jinja").exists());
+    assert!(
+        copy.join("layers/claude/dot_claude/settings.json.jinja")
+            .exists()
+    );
+    env.wb(&env.path())
+        .args(["template", "ls"])
+        .assert()
+        .success()
+        .stdout(contains("copy"));
+    env.wb(&env.path())
+        .args(["template", "eject", "default", "--as", "copy"])
+        .assert()
+        .failure()
+        .stderr(contains("--force"));
+}
+
+#[test]
+fn config_init_show_and_validation() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["config", "init"])
+        .assert()
+        .success();
+    env.wb(&env.path())
+        .args(["config", "show"])
+        .assert()
+        .success()
+        .stdout(contains("template = \"default\""));
+    env.wb(&env.path())
+        .args(["config", "init"])
+        .assert()
+        .failure()
+        .stderr(contains("--force"));
+    fs::write(env.config_dir().join("config.toml"), "not_a_setting = 1\n").unwrap();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .assert()
+        .failure()
+        .stderr(contains("invalid config file"))
+        .stderr(contains("not_a_setting"));
+}
+
+#[test]
+fn post_init_hooks_run_in_the_new_workspace() {
+    let env = Env::new();
+    fs::write(
+        env.config_dir().join("config.toml"),
+        "[hooks]\npost_init = [\"echo \\\"$WORKBAY_NAME\\\" > hook-ran.txt\"]\n",
+    )
+    .unwrap();
+    let root = env.workspace("demo");
+    assert_eq!(read(&root.join("hook-ran.txt")), "demo\n");
+}

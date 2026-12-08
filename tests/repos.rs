@@ -1,0 +1,402 @@
+//! Repos, worktrees, plans, status, and navigation.
+
+mod support;
+
+use std::fs;
+use std::path::PathBuf;
+
+use predicates::prelude::PredicateBooleanExt;
+use predicates::str::contains;
+use support::{Env, read};
+
+/// A workspace with `app` cloned, a gitignored `.env` and an untracked `.env.example` in
+/// the main clone, and a worktree for `tester/fix-login`.
+fn workspace_with_worktree(env: &Env) -> PathBuf {
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            upstream.to_str().unwrap(),
+            "--why",
+            "the product",
+        ])
+        .assert()
+        .success()
+        .stderr(contains("default branch: main"));
+    fs::write(root.join("repos/app/.env"), "SECRET=1\n").unwrap();
+    fs::write(root.join("repos/app/.env.example"), "SECRET=\n").unwrap();
+    env.wb(&root)
+        .args(["wt", "new", "app", "fix-login"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/app/fix-login"))
+        .stderr(contains("created worktree for tester/fix-login"))
+        .stderr(contains("copied .env"));
+    root
+}
+
+#[test]
+fn new_worktrees_get_the_prefix_and_ignored_env_files() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    let manifest = read(&root.join("workbay.toml"));
+    assert!(
+        manifest.contains("name = \"app\"") && manifest.contains("why = \"the product\""),
+        "{manifest}"
+    );
+    let worktree = root.join("worktrees/app/fix-login");
+    assert_eq!(
+        env.git(&worktree, &["branch", "--show-current"]).trim(),
+        "tester/fix-login"
+    );
+    assert_eq!(read(&worktree.join(".env")), "SECRET=1\n");
+    assert!(
+        !worktree.join(".env.example").exists(),
+        "copied a file git doesn't ignore"
+    );
+    env.wb(&root)
+        .args(["wt", "ls"])
+        .assert()
+        .success()
+        .stdout(contains("tester/fix-login"));
+}
+
+#[test]
+fn status_and_brief_show_which_plan_owns_a_worktree() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.wb(&root)
+        .args(["plan", "new", "Fix login"])
+        .assert()
+        .success();
+    let plan_path = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with("fix-login.md"))
+        .unwrap();
+    let plan = read(&plan_path).replace(
+        "worktree: worktrees/<repo>/<topic>",
+        "worktree: worktrees/app/fix-login",
+    );
+    fs::write(&plan_path, plan).unwrap();
+
+    let output = env.wb(&root).args(["status", "--json"]).output().unwrap();
+    assert!(output.status.success());
+    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["main_clone"], true);
+    assert_eq!(rows[1]["branch"], "tester/fix-login");
+    assert_eq!(rows[1]["path"], "worktrees/app/fix-login");
+    assert!(
+        rows[1]["plan"]
+            .as_str()
+            .unwrap()
+            .ends_with("fix-login.md (draft)"),
+        "{rows:?}"
+    );
+
+    env.wb(&root)
+        .arg("brief")
+        .assert()
+        .success()
+        .stdout(contains("Open plans"))
+        .stdout(contains("Fix login"))
+        .stdout(contains("worktrees/app/fix-login"));
+}
+
+#[test]
+fn removing_worktrees_and_repos_refuses_to_lose_work() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    let worktree = root.join("worktrees/app/fix-login");
+
+    fs::write(worktree.join("scratch.txt"), "wip\n").unwrap();
+    env.wb(&root)
+        .args(["wt", "rm", "app", "fix-login"])
+        .assert()
+        .failure()
+        .stderr(contains("1 uncommitted change(s)"));
+    fs::remove_file(worktree.join("scratch.txt")).unwrap();
+    fs::write(worktree.join("README.md"), "changed\n").unwrap();
+    env.git(&worktree, &["commit", "-qam", "local work"]);
+    // By branch name this time.
+    env.wb(&root)
+        .args(["wt", "rm", "app", "tester/fix-login"])
+        .assert()
+        .failure()
+        .stderr(contains("not on any remote"));
+    env.wb(&root)
+        .args(["wt", "rm", "app", "tester/fix-login", "--force"])
+        .assert()
+        .success()
+        .stderr(contains("kept local branch tester/fix-login"));
+    assert!(!worktree.exists());
+
+    // First the untracked file in the main clone blocks removal, then the unpushed branch.
+    env.wb(&root)
+        .args(["repo", "rm", "app"])
+        .assert()
+        .failure()
+        .stderr(contains("uncommitted change(s)"));
+    fs::remove_file(root.join("repos/app/.env.example")).unwrap();
+    env.wb(&root)
+        .args(["repo", "rm", "app"])
+        .assert()
+        .failure()
+        .stderr(contains("not on any remote"));
+    env.wb(&root)
+        .args(["repo", "rm", "app", "--force"])
+        .assert()
+        .success();
+    assert!(!root.join("repos/app").exists());
+    assert!(!read(&root.join("workbay.toml")).contains("name = \"app\""));
+}
+
+#[test]
+fn existing_remote_branches_are_tracked_without_a_prefix() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["wt", "new", "app", "feature/x"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/app/feature-x"));
+    let worktree = root.join("worktrees/app/feature-x");
+    assert_eq!(
+        env.git(&worktree, &["branch", "--show-current"]).trim(),
+        "feature/x"
+    );
+    assert_eq!(
+        env.git(&worktree, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+            .trim(),
+        "origin/feature/x"
+    );
+    env.wb(&root)
+        .args(["wt", "new", "app", "feature/x"])
+        .assert()
+        .failure()
+        .stderr(contains("already exists"));
+}
+
+#[test]
+fn worktree_install_commands_follow_config_and_flags() {
+    let env = Env::new();
+    fs::write(
+        env.config_dir().join("config.toml"),
+        "[worktree]\ninstall_commands = [{ lockfile = \"README.md\", run = \"echo installed > installed.txt\" }]\n",
+    )
+    .unwrap();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+
+    env.wb(&root)
+        .args(["wt", "new", "app", "one"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "run `echo installed > installed.txt` in the worktree",
+        ));
+    assert!(!root.join("worktrees/app/one/installed.txt").exists());
+
+    env.wb(&root)
+        .args(["wt", "new", "app", "two", "--install"])
+        .assert()
+        .success();
+    assert_eq!(
+        read(&root.join("worktrees/app/two/installed.txt")),
+        "installed\n"
+    );
+}
+
+#[test]
+fn pr_worktrees_need_gh() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["wt", "new", "app", "--pr", "7"])
+        .assert()
+        .failure()
+        .stderr(contains("needs the GitHub CLI"));
+}
+
+#[test]
+fn sync_clones_missing_repos_and_reports_unknown_ones() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    fs::remove_dir_all(root.join("repos/app")).unwrap();
+    env.git(
+        &root.join("repos"),
+        &["clone", "-q", upstream.to_str().unwrap(), "stray"],
+    );
+
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("app: cloned"))
+        .stderr(contains("repos/stray isn't in workbay.toml"));
+    env.wb(&root)
+        .args(["sync", "app"])
+        .assert()
+        .success()
+        .stderr(contains("app: fetched"));
+    env.wb(&root)
+        .args(["sync", "nope"])
+        .assert()
+        .failure()
+        .stderr(contains("isn't in workbay.toml"));
+}
+
+#[test]
+fn plans_are_created_from_the_template_and_listed() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args([
+            "plan",
+            "new",
+            "Ship the thing!",
+            "--task",
+            "https://tracker.example/T-9",
+        ])
+        .assert()
+        .success()
+        .stdout(contains("ship-the-thing.md"));
+    env.wb(&root)
+        .args(["plan", "ls"])
+        .assert()
+        .success()
+        .stdout(
+            contains("ship-the-thing.md")
+                .and(contains("draft"))
+                .and(contains("Ship the thing!")),
+        );
+    let plan = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with("ship-the-thing.md"))
+        .unwrap();
+    let text = read(&plan);
+    assert!(text.contains("task: https://tracker.example/T-9"));
+    assert!(!text.contains("YYYY-MM-DD"));
+    env.wb(&root)
+        .args(["plan", "new", "Ship the thing!"])
+        .assert()
+        .failure()
+        .stderr(contains("already exists"));
+}
+
+#[test]
+fn cd_hands_the_target_to_shell_integration() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let cd_file = env.path().join("cd-target");
+    env.wb(&root.join("notes"))
+        .arg("cd")
+        .env("WORKBAY_CD_FILE", &cd_file)
+        .assert()
+        .success()
+        .stdout(contains(root.to_str().unwrap()));
+    assert_eq!(read(&cd_file), root.display().to_string());
+    env.wb(&root)
+        .args(["cd", "notes/plans"])
+        .assert()
+        .success()
+        .stdout(contains("notes/plans"));
+    env.wb(&root).args(["cd", "nope"]).assert().failure();
+
+    env.wb(&env.path())
+        .args(["init", "moved"])
+        .env("WORKBAY_CD_FILE", &cd_file)
+        .assert()
+        .success();
+    assert_eq!(
+        read(&cd_file),
+        env.path().join("moved").display().to_string()
+    );
+}
+
+#[test]
+fn shell_init_scripts_parse() {
+    let env = Env::new();
+    for shell in ["bash", "zsh"] {
+        let output = env
+            .wb(&env.path())
+            .args(["shell-init", shell])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let script = env.path().join(format!("init.{shell}"));
+        fs::write(&script, &output.stdout).unwrap();
+        if let Ok(status) = std::process::Command::new(shell)
+            .arg("-n")
+            .arg(&script)
+            .status()
+        {
+            assert!(status.success(), "{shell} can't parse its init script");
+        }
+    }
+    env.wb(&env.path())
+        .args(["shell-init", "fish"])
+        .assert()
+        .success()
+        .stdout(contains("function wb"));
+    env.wb(&env.path())
+        .args(["completions", "zsh"])
+        .assert()
+        .success()
+        .stdout(contains("#compdef wb"));
+}
+
+#[test]
+fn unknown_commands_run_plugins_from_path() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let bin = env.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let plugin = bin.join("wb-hello");
+    fs::write(
+        &plugin,
+        "#!/bin/sh\necho \"hello $1 from $WORKBAY_ROOT\"\nexit 3\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&plugin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    env.wb(&root)
+        .args(["hello", "world"])
+        .env("PATH", &path)
+        .assert()
+        .code(3)
+        .stdout(contains(format!("hello world from {}", root.display())));
+    env.wb(&root)
+        .arg("nope")
+        .assert()
+        .failure()
+        .stderr(contains("no `wb-nope` on your PATH"));
+}

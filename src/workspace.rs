@@ -1,0 +1,115 @@
+//! Finding the workspace you're in, and the layout inside it.
+
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+
+use anyhow::{Result, bail};
+
+use crate::manifest;
+use crate::manifest::Manifest;
+
+/// A workspace: the directory holding `workbay.toml`, and what that file says.
+#[derive(Clone, Debug)]
+pub struct Workspace {
+    pub root: PathBuf,
+    pub manifest: Manifest,
+}
+
+impl Workspace {
+    /// The workspace containing the current directory.
+    pub fn discover() -> Result<Self> {
+        let cwd = env::current_dir()?;
+        let Some(root) = find_root(&cwd) else {
+            bail!(
+                "not inside a workspace (no {} in {} or any parent); create one with `wb init <name>`",
+                manifest::FILE_NAME,
+                cwd.display()
+            );
+        };
+        Self::open(&root)
+    }
+
+    /// The workspace rooted at `root`.
+    pub fn open(root: &Path) -> Result<Self> {
+        let manifest = Manifest::load(&root.join(manifest::FILE_NAME))?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            manifest,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.manifest.workspace.name
+    }
+
+    pub fn manifest_path(&self) -> PathBuf {
+        self.root.join(manifest::FILE_NAME)
+    }
+
+    pub fn repos_dir(&self) -> PathBuf {
+        self.root.join("repos")
+    }
+
+    /// The main clone of `repo`.
+    pub fn repo_dir(&self, repo: &str) -> PathBuf {
+        self.repos_dir().join(repo)
+    }
+
+    pub fn worktrees_dir(&self) -> PathBuf {
+        self.root.join("worktrees")
+    }
+
+    pub fn plans_dir(&self) -> PathBuf {
+        self.root.join("notes").join("plans")
+    }
+
+    /// The main clone of `repo`, or an error if it hasn't been cloned.
+    pub fn require_clone(&self, repo: &str) -> Result<PathBuf> {
+        let dir = self.repo_dir(repo);
+        if !dir.join(".git").exists() {
+            bail!("no clone at repos/{repo} (add it with `wb repo add <url>`, or run `wb sync`)");
+        }
+        Ok(dir)
+    }
+
+    /// Repo names with a clone under repos/, sorted.
+    pub fn cloned_repos(&self) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        let Ok(entries) = fs::read_dir(self.repos_dir()) else {
+            return Ok(names);
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.join(".git").exists()
+                && let Some(name) = path.file_name()
+            {
+                names.push(name.to_string_lossy().into_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// `path` relative to the workspace root, with `/` separators, for display and for
+    /// matching plan entries. Falls back to the full path outside the workspace.
+    pub fn relative(&self, path: &Path) -> String {
+        let root = canonical(&self.root);
+        let path = canonical(path);
+        match path.strip_prefix(&root) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
+/// The nearest directory at or above `start` that holds a `workbay.toml`.
+pub fn find_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|dir| dir.join(manifest::FILE_NAME).is_file())
+        .map(Path::to_path_buf)
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}

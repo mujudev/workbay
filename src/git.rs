@@ -1,0 +1,350 @@
+//! The git operations workbay needs. They run the `git` program rather than a library,
+//! so your git config, credential helpers, and SSH setup apply as usual.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+
+use crate::process;
+
+/// Whether to count untracked files as changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Untracked {
+    Include,
+    Exclude,
+}
+
+/// Whether to override git's safety checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Force {
+    Yes,
+    No,
+}
+
+/// How to populate a new worktree.
+#[derive(Clone, Copy, Debug)]
+pub enum Checkout<'a> {
+    /// A local branch that already exists.
+    Existing { branch: &'a str },
+    /// A new local branch tracking an existing remote branch.
+    Track { branch: &'a str, upstream: &'a str },
+    /// A new branch starting at `start`, with no upstream yet.
+    NewBranch { branch: &'a str, start: &'a str },
+    /// A detached HEAD at `start`.
+    Detached { start: &'a str },
+}
+
+/// One entry from `git worktree list`.
+#[derive(Clone, Debug)]
+pub struct Worktree {
+    pub path: PathBuf,
+    /// The checked-out branch, or `None` when HEAD is detached.
+    pub branch: Option<String>,
+}
+
+/// A `git` command that runs in `dir`.
+pub fn git(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir);
+    cmd
+}
+
+/// A `git` command that fails instead of prompting for credentials. For work that runs
+/// in parallel or in the background, where a prompt would hang or interleave.
+pub fn git_batch(dir: &Path) -> Command {
+    let mut cmd = git(dir);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd
+}
+
+/// The installed git version as (major, minor), if git runs.
+pub fn version() -> Option<(u32, u32)> {
+    let text = process::output(Command::new("git").arg("--version")).ok()?;
+    let number = text.split_whitespace().nth(2)?;
+    let mut parts = number.split('.');
+    let major: u32 = parts.next()?.parse().ok()?;
+    let minor: u32 = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// Clones `url` into `dest`. With `quiet`, git prints nothing and never prompts.
+pub fn clone(url: &str, dest: &Path, quiet: bool) -> Result<()> {
+    let mut cmd = Command::new("git");
+    cmd.arg("clone");
+    if quiet {
+        cmd.arg("--quiet").env("GIT_TERMINAL_PROMPT", "0");
+        cmd.arg(url).arg(dest);
+        process::output(&mut cmd)?;
+    } else {
+        cmd.arg(url).arg(dest);
+        process::run_visible(&mut cmd)?;
+    }
+    Ok(())
+}
+
+/// Fetches from origin, pruning deleted branches.
+pub fn fetch(dir: &Path) -> Result<()> {
+    process::output(git_batch(dir).args(["fetch", "--quiet", "--prune", "origin"]))?;
+    Ok(())
+}
+
+/// The remote's default branch (from origin/HEAD), e.g. "main".
+pub fn default_branch(dir: &Path) -> Result<String> {
+    if let Some(branch) = origin_head(dir) {
+        return Ok(branch);
+    }
+    // origin/HEAD isn't set in some clones; ask the remote.
+    let _ = process::succeeds(git_batch(dir).args(["remote", "set-head", "origin", "--auto"]));
+    origin_head(dir)
+        .with_context(|| format!("can't work out the default branch of {}", dir.display()))
+}
+
+fn origin_head(dir: &Path) -> Option<String> {
+    let head = process::output(git(dir).args([
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+    ]))
+    .ok()?;
+    let branch = head.strip_prefix("origin/").unwrap_or(&head);
+    (!branch.is_empty()).then(|| branch.to_owned())
+}
+
+/// The checked-out branch, or `None` when HEAD is detached.
+pub fn current_branch(dir: &Path) -> Result<Option<String>> {
+    let branch = process::output(git(dir).args(["branch", "--show-current"]))?;
+    Ok((!branch.is_empty()).then_some(branch))
+}
+
+/// The number of changed files (as `git status --porcelain` counts them).
+pub fn change_count(dir: &Path, untracked: Untracked) -> Result<usize> {
+    let mut cmd = git(dir);
+    cmd.args(["status", "--porcelain"]);
+    if untracked == Untracked::Exclude {
+        cmd.arg("--untracked-files=no");
+    }
+    Ok(process::output(&mut cmd)?.lines().count())
+}
+
+/// How far HEAD is behind and ahead of its upstream, or `None` without an upstream.
+pub fn behind_ahead(dir: &Path) -> Option<(u32, u32)> {
+    let counts = process::output(git(dir).args([
+        "rev-list",
+        "--left-right",
+        "--count",
+        "@{upstream}...HEAD",
+    ]))
+    .ok()?;
+    let mut parts = counts.split_whitespace();
+    let behind: u32 = parts.next()?.parse().ok()?;
+    let ahead: u32 = parts.next()?.parse().ok()?;
+    Some((behind, ahead))
+}
+
+/// Commits reachable from HEAD that aren't on any remote branch.
+pub fn unpushed_commits(dir: &Path) -> Result<usize> {
+    count(git(dir).args(["rev-list", "--count", "HEAD", "--not", "--remotes"]))
+}
+
+/// Commits on any local branch that aren't on any remote branch.
+pub fn unpushed_branch_commits(dir: &Path) -> Result<usize> {
+    count(git(dir).args(["rev-list", "--count", "--branches", "--not", "--remotes"]))
+}
+
+fn count(cmd: &mut Command) -> Result<usize> {
+    let text = process::output(cmd)?;
+    text.trim().parse().with_context(|| {
+        format!(
+            "unexpected output from `{}`: {text}",
+            process::describe(cmd)
+        )
+    })
+}
+
+/// Whether a full ref name (like `refs/heads/main`) exists.
+pub fn ref_exists(dir: &Path, full_ref: &str) -> bool {
+    process::succeeds(git(dir).args(["show-ref", "--verify", "--quiet", full_ref])).unwrap_or(false)
+}
+
+/// Every worktree of the repo at `main`, the main clone first.
+pub fn worktrees(main: &Path) -> Result<Vec<Worktree>> {
+    let text = process::output(git(main).args(["worktree", "list", "--porcelain"]))?;
+    Ok(parse_worktrees(&text))
+}
+
+fn parse_worktrees(text: &str) -> Vec<Worktree> {
+    let mut list = Vec::new();
+    let mut current: Option<Worktree> = None;
+    for line in text.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            list.extend(current.take());
+            current = Some(Worktree {
+                path: PathBuf::from(path),
+                branch: None,
+            });
+        } else if let Some(branch) = line.strip_prefix("branch ")
+            && let Some(worktree) = current.as_mut()
+        {
+            let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+            worktree.branch = Some(short.to_owned());
+        }
+    }
+    list.extend(current);
+    list
+}
+
+/// Creates a worktree at `path` from the repo at `main`.
+pub fn add_worktree(main: &Path, path: &Path, checkout: Checkout<'_>) -> Result<()> {
+    let mut cmd = git(main);
+    cmd.args(["worktree", "add", "--quiet"]);
+    match checkout {
+        Checkout::Existing { branch } => {
+            cmd.arg(path).arg(branch);
+        }
+        Checkout::Track { branch, upstream } => {
+            cmd.args(["--track", "-b", branch]).arg(path).arg(upstream);
+        }
+        Checkout::NewBranch { branch, start } => {
+            cmd.args(["--no-track", "-b", branch]).arg(path).arg(start);
+        }
+        Checkout::Detached { start } => {
+            cmd.arg("--detach").arg(path).arg(start);
+        }
+    }
+    process::output(&mut cmd)?;
+    Ok(())
+}
+
+/// Removes the worktree at `path`.
+pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
+    let mut cmd = git(main);
+    cmd.args(["worktree", "remove"]);
+    if force == Force::Yes {
+        cmd.arg("--force");
+    }
+    cmd.arg(path);
+    process::output(&mut cmd)?;
+    Ok(())
+}
+
+/// Deletes a local branch only if git considers it merged. Returns whether it did.
+pub fn delete_branch_if_merged(main: &Path, branch: &str) -> bool {
+    process::succeeds(git(main).args(["branch", "-d", branch])).unwrap_or(false)
+}
+
+/// Fast-forwards the current branch to `upstream`. Returns false if that isn't possible.
+pub fn fast_forward(dir: &Path, upstream: &str) -> Result<bool> {
+    process::succeeds(git(dir).args(["merge", "--quiet", "--ff-only", upstream]))
+}
+
+/// The subset of `paths` (relative to `dir`) that git ignores.
+pub fn ignored(dir: &Path, paths: &[String]) -> Result<Vec<String>> {
+    use std::io::Write as _;
+
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = git(dir)
+        .args(["check-ignore", "--stdin", "-z"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("couldn't run `git check-ignore`")?;
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .context("git check-ignore has no stdin")?;
+        for path in paths {
+            stdin.write_all(path.as_bytes())?;
+            stdin.write_all(b"\0")?;
+        }
+    }
+    let mut stdout = String::new();
+    child
+        .stdout
+        .take()
+        .context("git check-ignore has no stdout")?
+        .read_to_string(&mut stdout)?;
+    let status = child.wait()?;
+    // Exit code 1 means "nothing is ignored"; anything above that is an error.
+    if status.code().is_some_and(|code| code > 1) {
+        bail!("`git check-ignore` failed in {}", dir.display());
+    }
+    Ok(stdout
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Runs `git init` in `dir`.
+pub fn init(dir: &Path) -> Result<()> {
+    process::output(git(dir).args(["init", "--quiet"]))?;
+    Ok(())
+}
+
+/// Stages exactly these paths.
+pub fn add(dir: &Path, paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    process::output(git(dir).args(["add", "--"]).args(paths))?;
+    Ok(())
+}
+
+/// Commits exactly these paths (which must be staged or tracked), leaving anything
+/// else that's staged alone.
+pub fn commit(dir: &Path, message: &str, paths: &[String]) -> Result<()> {
+    process::output(
+        git(dir)
+            .args(["commit", "--quiet", "-m", message, "--"])
+            .args(paths),
+    )?;
+    Ok(())
+}
+
+/// Whether the repo has at least one commit.
+pub fn has_commits(dir: &Path) -> bool {
+    process::succeeds(git(dir).args(["rev-parse", "--verify", "--quiet", "HEAD"])).unwrap_or(false)
+}
+
+/// The URL of a remote, if it exists.
+pub fn remote_url(dir: &Path, remote: &str) -> Option<String> {
+    process::output(git(dir).args(["remote", "get-url", remote])).ok()
+}
+
+/// Pushes the current branch, setting its upstream to origin if it has none.
+pub fn push(dir: &Path) -> Result<()> {
+    let has_upstream =
+        process::succeeds(git(dir).args(["rev-parse", "--abbrev-ref", "@{upstream}"]))?;
+    let mut cmd = git(dir);
+    if has_upstream {
+        cmd.arg("push");
+    } else {
+        cmd.args(["push", "--set-upstream", "origin", "HEAD"]);
+    }
+    process::run_visible(&mut cmd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_worktree_list() {
+        let text = "worktree /ws/repos/app\nHEAD 1111\nbranch refs/heads/main\n\n\
+                    worktree /ws/worktrees/app/fix\nHEAD 2222\nbranch refs/heads/me/fix\n\n\
+                    worktree /ws/worktrees/app/pr-7\nHEAD 3333\ndetached\n";
+        let list = parse_worktrees(text);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].path, PathBuf::from("/ws/repos/app"));
+        assert_eq!(list[0].branch.as_deref(), Some("main"));
+        assert_eq!(list[1].branch.as_deref(), Some("me/fix"));
+        assert_eq!(list[2].branch, None);
+    }
+}

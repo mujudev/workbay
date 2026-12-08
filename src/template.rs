@@ -1,0 +1,775 @@
+//! Templates: the files a workspace starts from, and the rules `wb upgrade` follows.
+//!
+//! A template is a directory:
+//!
+//! ```text
+//! template.toml      description, layers, inheritance, upgrade rules
+//! files/             rendered into every workspace
+//! layers/<layer>/    rendered when the layer is enabled
+//! ```
+//!
+//! File names: a path component starting with `dot_` becomes `.` (`dot_claude` is
+//! `.claude`), and a `.jinja` suffix marks a `MiniJinja` template; the suffix is dropped.
+//! Other files are copied byte for byte. A `.jinja` file that renders to nothing is left
+//! out.
+//!
+//! Templates come from your config directory (`~/.config/workbay/templates/<name>/`) or
+//! are built into the binary; yours win on a name clash. A template can inherit from
+//! another with `extends`, replacing files by path and adding layers and rules.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use include_dir::{Dir, include_dir};
+use minijinja::syntax::SyntaxConfig;
+use minijinja::{Environment, UndefinedBehavior};
+use serde::{Deserialize, Serialize};
+
+use crate::{config, manifest, state};
+
+static BUILTIN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/templates");
+
+const SPEC_FILE: &str = "template.toml";
+const FILES_DIR: &str = "files/";
+const LAYERS_DIR: &str = "layers/";
+const JINJA_SUFFIX: &str = ".jinja";
+const DOT_PREFIX: &str = "dot_";
+const MAX_INHERITANCE: usize = 8;
+
+/// Template files keyed by their path inside the template, before `dot_` and `.jinja`
+/// handling.
+type SourceFiles = BTreeMap<String, Vec<u8>>;
+
+/// Where a template was found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    Builtin,
+    User(PathBuf),
+}
+
+impl Source {
+    pub fn describe(&self) -> String {
+        match self {
+            Source::Builtin => "built-in".to_owned(),
+            Source::User(path) => path.display().to_string(),
+        }
+    }
+}
+
+/// `template.toml`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Spec {
+    description: String,
+    extends: Option<String>,
+    default_layers: Option<Vec<String>>,
+    layers: BTreeMap<String, LayerSpec>,
+    exclude: Vec<String>,
+    upgrade: UpgradeRules,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct LayerSpec {
+    description: String,
+}
+
+/// How `wb upgrade` treats files, as glob patterns on output paths.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpgradeRules {
+    /// Owned by the template: overwritten on upgrade.
+    pub managed: Vec<String>,
+    /// JSON files merged three ways.
+    pub merge: Vec<String>,
+    /// Created once, never touched again.
+    pub init_only: Vec<String>,
+}
+
+impl UpgradeRules {
+    fn extend(&mut self, other: UpgradeRules) {
+        self.managed.extend(other.managed);
+        self.merge.extend(other.merge);
+        self.init_only.extend(other.init_only);
+    }
+}
+
+/// An optional set of files on top of a template's base files.
+#[derive(Clone, Debug, Default)]
+pub struct Layer {
+    pub description: String,
+    files: SourceFiles,
+}
+
+/// A loaded template, with everything it inherits merged in.
+#[derive(Clone, Debug)]
+pub struct Template {
+    pub name: String,
+    pub source: Source,
+    pub description: String,
+    /// The templates this one inherits from, nearest first.
+    pub ancestors: Vec<String>,
+    pub default_layers: Vec<String>,
+    pub layers: BTreeMap<String, Layer>,
+    pub rules: UpgradeRules,
+    exclude: Vec<String>,
+    files: SourceFiles,
+}
+
+/// A rendered template: output path to file contents.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rendered {
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// A template's name, source, and description, for listings.
+#[derive(Clone, Debug)]
+pub struct Info {
+    pub name: String,
+    pub source: Source,
+    pub description: String,
+}
+
+/// Output paths per layer.
+pub type LayerPaths = BTreeMap<String, Vec<String>>;
+
+/// How `wb upgrade` treats one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileClass {
+    Managed,
+    Merge,
+    InitOnly,
+    /// Anything not matched by a rule: the workspace's own file.
+    Owned,
+}
+
+/// Matches output paths against a template's upgrade rules.
+#[derive(Clone, Debug)]
+pub struct Classifier {
+    managed: GlobSet,
+    merge: GlobSet,
+    init_only: GlobSet,
+}
+
+impl Classifier {
+    pub fn new(rules: &UpgradeRules) -> Result<Self> {
+        Ok(Self {
+            managed: glob_set(&rules.managed)?,
+            merge: glob_set(&rules.merge)?,
+            init_only: glob_set(&rules.init_only)?,
+        })
+    }
+
+    pub fn classify(&self, path: &str) -> FileClass {
+        if self.managed.is_match(path) {
+            FileClass::Managed
+        } else if self.merge.is_match(path) {
+            FileClass::Merge
+        } else if self.init_only.is_match(path) {
+            FileClass::InitOnly
+        } else {
+            FileClass::Owned
+        }
+    }
+}
+
+impl Template {
+    /// Loads the template called `name`, yours first, then the built-in ones.
+    pub fn load(name: &str) -> Result<Self> {
+        load_inherited(name, Lookup::UserFirst, 0)
+    }
+
+    /// The layers to render: the template's defaults (or `configured`, when set), plus
+    /// `with`, minus `without`. Fails on a layer the template doesn't have.
+    pub fn choose_layers(
+        &self,
+        configured: Option<&[String]>,
+        with: &[String],
+        without: &[String],
+    ) -> Result<Vec<String>> {
+        let mut layers: Vec<String> =
+            configured.map_or_else(|| self.default_layers.clone(), <[String]>::to_vec);
+        for layer in with {
+            if !layers.contains(layer) {
+                layers.push(layer.clone());
+            }
+        }
+        layers.retain(|layer| !without.contains(layer));
+        for layer in layers.iter().chain(without) {
+            self.require_layer(layer)?;
+        }
+        Ok(layers)
+    }
+
+    fn require_layer(&self, layer: &str) -> Result<()> {
+        if !self.layers.contains_key(layer) {
+            let known: Vec<&str> = self.layers.keys().map(String::as_str).collect();
+            let known = if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            };
+            bail!(
+                "template '{}' has no layer '{layer}' (its layers: {known})",
+                self.name
+            );
+        }
+        Ok(())
+    }
+
+    /// Renders the base files plus `layers`, in order, with `vars` as template variables.
+    pub fn render(
+        &self,
+        layers: &[String],
+        vars: &BTreeMap<String, toml::Value>,
+    ) -> Result<Rendered> {
+        for layer in layers {
+            self.require_layer(layer)?;
+        }
+        let env = environment();
+        let context = render_context(vars, layers);
+        let exclude = glob_set(&self.exclude)?;
+        let mut sets: Vec<&SourceFiles> = vec![&self.files];
+        sets.extend(
+            layers
+                .iter()
+                .filter_map(|layer| self.layers.get(layer))
+                .map(|l| &l.files),
+        );
+
+        let mut files = BTreeMap::new();
+        for set in sets {
+            for (source_path, contents) in set {
+                let (path, is_template) = output_path(source_path)?;
+                if exclude.is_match(&path) {
+                    continue;
+                }
+                if !is_template {
+                    files.insert(path, contents.clone());
+                    continue;
+                }
+                let text = std::str::from_utf8(contents).with_context(|| {
+                    format!("{source_path} in template '{}' isn't UTF-8", self.name)
+                })?;
+                let rendered = env
+                    .render_named_str(source_path, text, context.clone())
+                    .with_context(|| {
+                        format!("couldn't render {source_path} in template '{}'", self.name)
+                    })?;
+                if !rendered.trim().is_empty() {
+                    files.insert(path, rendered.into_bytes());
+                }
+            }
+        }
+        Ok(Rendered { files })
+    }
+
+    /// Output paths of the base files, and of each layer's files.
+    pub fn output_paths(&self) -> Result<(Vec<String>, LayerPaths)> {
+        let base = paths_of(&self.files)?;
+        let mut layers = BTreeMap::new();
+        for (name, layer) in &self.layers {
+            layers.insert(name.clone(), paths_of(&layer.files)?);
+        }
+        Ok((base, layers))
+    }
+
+    pub fn classifier(&self) -> Result<Classifier> {
+        Classifier::new(&self.rules)
+    }
+}
+
+fn paths_of(files: &SourceFiles) -> Result<Vec<String>> {
+    files
+        .keys()
+        .map(|p| output_path(p).map(|(path, _)| path))
+        .collect()
+}
+
+/// Every template you could use, yours first where names clash.
+pub fn list() -> Result<Vec<Info>> {
+    let mut found: BTreeMap<String, Info> = BTreeMap::new();
+    for dir in BUILTIN.dirs() {
+        let name = dir.path().to_string_lossy().into_owned();
+        if let Some(raw) = builtin_files(&name) {
+            let spec = parse_spec(&name, &raw)?;
+            found.insert(
+                name.clone(),
+                Info {
+                    name,
+                    source: Source::Builtin,
+                    description: spec.description,
+                },
+            );
+        }
+    }
+    let user_dir = config::templates_dir()?;
+    if let Ok(entries) = fs::read_dir(&user_dir) {
+        for entry in entries {
+            let path = entry?.path();
+            if !path.join(SPEC_FILE).is_file() {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let raw = user_files(&path)?;
+            let spec = parse_spec(&name, &raw)?;
+            found.insert(
+                name.clone(),
+                Info {
+                    name,
+                    source: Source::User(path),
+                    description: spec.description,
+                },
+            );
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+/// Copies template `name`'s own files (not what it inherits) into `dest`.
+pub fn eject(name: &str, dest: &Path) -> Result<()> {
+    let (_, raw) = find_files(name, Lookup::UserFirst)?;
+    for (path, contents) in raw {
+        let target = dest.join(&path);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, contents)
+            .with_context(|| format!("couldn't write {}", target.display()))?;
+    }
+    fs::create_dir_all(dest.join(FILES_DIR))?;
+    Ok(())
+}
+
+/// Creates a template in `dest` that inherits everything from `parent`.
+pub fn create_child(name: &str, parent: &str, dest: &Path) -> Result<()> {
+    // Fail early if the parent doesn't exist.
+    Template::load(parent)?;
+    fs::create_dir_all(dest.join(FILES_DIR))?;
+    let spec = format!(
+        "# Your workbay template. It inherits everything from \"{parent}\": a file you add\n\
+         # under files/ or layers/<layer>/ replaces the inherited file with the same path.\n\
+         # Run `wb template show {parent}` to see the inherited files, layers, and rules.\n\
+         #\n\
+         # Use it with `wb init <name> --template {name}`, or make it your default with\n\
+         # `template = \"{name}\"` in your config (`wb config edit`).\n\
+         \n\
+         description = \"My workspace template\"\n\
+         extends = \"{parent}\"\n\
+         \n\
+         # Layers enabled when `wb init` doesn't say otherwise (default: inherited).\n\
+         # default_layers = [\"claude\"]\n\
+         \n\
+         # Inherited files to leave out, by output path.\n\
+         # exclude = [\"scripts/.gitkeep\"]\n\
+         \n\
+         # Describe a new layer; its files go in layers/<layer>/.\n\
+         # [layers.mylayer]\n\
+         # description = \"What this layer adds\"\n\
+         \n\
+         # Upgrade rules, added to the inherited ones.\n\
+         # [upgrade]\n\
+         # managed = []\n\
+         # merge = []\n\
+         # init_only = []\n"
+    );
+    let path = dest.join(SPEC_FILE);
+    fs::write(&path, spec).with_context(|| format!("couldn't write {}", path.display()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lookup {
+    UserFirst,
+    BuiltinOnly,
+}
+
+fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> {
+    if depth > MAX_INHERITANCE {
+        bail!("template '{name}' inherits too deeply (is there an `extends` cycle?)");
+    }
+    let (source, raw) = find_files(name, lookup)?;
+    let parts = split_files(name, raw)?;
+    let mut template = match &parts.spec.extends {
+        Some(parent) => {
+            // A template of yours that extends its own name means the built-in one.
+            let parent_lookup = if parent == name && source != Source::Builtin {
+                Lookup::BuiltinOnly
+            } else {
+                lookup
+            };
+            load_inherited(parent, parent_lookup, depth + 1)
+                .with_context(|| format!("template '{name}' extends '{parent}'"))?
+        }
+        None => Template {
+            name: String::new(),
+            source: Source::Builtin,
+            description: String::new(),
+            ancestors: Vec::new(),
+            default_layers: Vec::new(),
+            layers: BTreeMap::new(),
+            rules: UpgradeRules::default(),
+            exclude: Vec::new(),
+            files: BTreeMap::new(),
+        },
+    };
+    if !template.name.is_empty() {
+        let parent = std::mem::take(&mut template.name);
+        template.ancestors.insert(0, parent);
+    }
+    name.clone_into(&mut template.name);
+    template.source = source;
+    if !parts.spec.description.is_empty() {
+        template.description = parts.spec.description;
+    }
+    if let Some(defaults) = parts.spec.default_layers {
+        template.default_layers = defaults;
+    }
+    for (layer, spec) in parts.spec.layers {
+        let entry = template.layers.entry(layer).or_default();
+        if !spec.description.is_empty() {
+            entry.description = spec.description;
+        }
+    }
+    for (layer, files) in parts.layer_files {
+        template
+            .layers
+            .entry(layer)
+            .or_default()
+            .files
+            .extend(files);
+    }
+    template.rules.extend(parts.spec.upgrade);
+    template.exclude.extend(parts.spec.exclude);
+    template.files.extend(parts.files);
+    for layer in &template.default_layers {
+        template.require_layer(layer)?;
+    }
+    Ok(template)
+}
+
+struct Parts {
+    spec: Spec,
+    files: SourceFiles,
+    layer_files: BTreeMap<String, SourceFiles>,
+}
+
+fn split_files(name: &str, raw: SourceFiles) -> Result<Parts> {
+    let spec = parse_spec(name, &raw)?;
+    let mut files = BTreeMap::new();
+    let mut layer_files: BTreeMap<String, SourceFiles> = BTreeMap::new();
+    for (path, contents) in raw {
+        if let Some(rest) = path.strip_prefix(FILES_DIR) {
+            files.insert(rest.to_owned(), contents);
+        } else if let Some(rest) = path.strip_prefix(LAYERS_DIR)
+            && let Some((layer, file)) = rest.split_once('/')
+        {
+            layer_files
+                .entry(layer.to_owned())
+                .or_default()
+                .insert(file.to_owned(), contents);
+        }
+    }
+    Ok(Parts {
+        spec,
+        files,
+        layer_files,
+    })
+}
+
+fn parse_spec(name: &str, raw: &SourceFiles) -> Result<Spec> {
+    let Some(bytes) = raw.get(SPEC_FILE) else {
+        bail!("template '{name}' has no {SPEC_FILE}");
+    };
+    let text = std::str::from_utf8(bytes)
+        .with_context(|| format!("template '{name}': {SPEC_FILE} isn't UTF-8"))?;
+    toml::from_str(text).with_context(|| format!("template '{name}': invalid {SPEC_FILE}"))
+}
+
+fn find_files(name: &str, lookup: Lookup) -> Result<(Source, SourceFiles)> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        bail!("invalid template name '{name}'");
+    }
+    if lookup == Lookup::UserFirst {
+        let dir = config::templates_dir()?.join(name);
+        if dir.join(SPEC_FILE).is_file() {
+            let files = user_files(&dir)?;
+            return Ok((Source::User(dir), files));
+        }
+    }
+    match builtin_files(name) {
+        Some(files) => Ok((Source::Builtin, files)),
+        None => bail!("no template named '{name}' (see `wb template ls`)"),
+    }
+}
+
+fn builtin_files(name: &str) -> Option<SourceFiles> {
+    let dir = BUILTIN.get_dir(name)?;
+    let mut files = BTreeMap::new();
+    collect_builtin(dir, Path::new(name), &mut files);
+    Some(files)
+}
+
+fn collect_builtin(dir: &Dir<'static>, prefix: &Path, files: &mut SourceFiles) {
+    for file in dir.files() {
+        let relative = file.path().strip_prefix(prefix).unwrap_or(file.path());
+        files.insert(slash_path(relative), file.contents().to_vec());
+    }
+    for sub in dir.dirs() {
+        collect_builtin(sub, prefix, files);
+    }
+}
+
+fn user_files(dir: &Path) -> Result<SourceFiles> {
+    let mut files = BTreeMap::new();
+    collect_user(dir, dir, &mut files)?;
+    Ok(files)
+}
+
+fn collect_user(base: &Path, dir: &Path, files: &mut SourceFiles) -> Result<()> {
+    for entry in fs::read_dir(dir).with_context(|| format!("couldn't read {}", dir.display()))? {
+        let path = entry?.path();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name == ".git" || name == ".DS_Store" {
+            continue;
+        }
+        if path.is_dir() {
+            collect_user(base, &path, files)?;
+        } else {
+            let relative = path
+                .strip_prefix(base)
+                .expect("walked paths are under the base");
+            let contents =
+                fs::read(&path).with_context(|| format!("couldn't read {}", path.display()))?;
+            files.insert(slash_path(relative), contents);
+        }
+    }
+    Ok(())
+}
+
+fn slash_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// Maps a path inside a template to the path it renders to, and whether it's a
+/// `MiniJinja` template.
+fn output_path(source_path: &str) -> Result<(String, bool)> {
+    let mut parts: Vec<String> = Vec::new();
+    for part in source_path.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            bail!("invalid path in template: {source_path}");
+        }
+        match part.strip_prefix(DOT_PREFIX) {
+            Some(rest) if !rest.is_empty() => parts.push(format!(".{rest}")),
+            _ => parts.push(part.to_owned()),
+        }
+    }
+    let mut is_template = false;
+    if let Some(last) = parts.last_mut()
+        && let Some(stripped) = last.strip_suffix(JINJA_SUFFIX)
+    {
+        if stripped.is_empty() {
+            bail!("invalid path in template: {source_path}");
+        }
+        *last = stripped.to_owned();
+        is_template = true;
+    }
+    let path = parts.join("/");
+    if path == manifest::FILE_NAME
+        || path.starts_with(&format!("{}/", state::DIR_NAME))
+        || path.starts_with(".git/")
+    {
+        bail!("templates can't write {path}: workbay manages it");
+    }
+    Ok((path, is_template))
+}
+
+fn environment<'source>() -> Environment<'source> {
+    let mut env = Environment::new();
+    env.set_undefined_behavior(UndefinedBehavior::Strict);
+    env.set_syntax(
+        SyntaxConfig::builder()
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .keep_trailing_newline(true)
+            .build()
+            .expect("the default delimiters are valid"),
+    );
+    env
+}
+
+fn render_context(vars: &BTreeMap<String, toml::Value>, layers: &[String]) -> minijinja::Value {
+    let mut context: BTreeMap<String, minijinja::Value> = vars
+        .iter()
+        .map(|(key, value)| (key.clone(), to_jinja(value)))
+        .collect();
+    let layer_values: minijinja::Value = layers
+        .iter()
+        .map(|l| minijinja::Value::from(l.as_str()))
+        .collect();
+    context.insert("layers".to_owned(), layer_values);
+    context.insert(
+        "workbay_version".to_owned(),
+        minijinja::Value::from(env!("CARGO_PKG_VERSION")),
+    );
+    minijinja::Value::from(context)
+}
+
+fn to_jinja(value: &toml::Value) -> minijinja::Value {
+    match value {
+        toml::Value::String(text) => minijinja::Value::from(text.as_str()),
+        toml::Value::Integer(number) => minijinja::Value::from(*number),
+        toml::Value::Float(number) => minijinja::Value::from(*number),
+        toml::Value::Boolean(flag) => minijinja::Value::from(*flag),
+        toml::Value::Datetime(datetime) => minijinja::Value::from(datetime.to_string()),
+        toml::Value::Array(items) => items.iter().map(to_jinja).collect(),
+        toml::Value::Table(table) => {
+            let map: BTreeMap<String, minijinja::Value> = table
+                .iter()
+                .map(|(key, value)| (key.clone(), to_jinja(value)))
+                .collect();
+            minijinja::Value::from(map)
+        }
+    }
+}
+
+fn glob_set(patterns: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        let glob = GlobBuilder::new(pattern)
+            .literal_separator(true)
+            .build()
+            .with_context(|| format!("invalid glob pattern '{pattern}'"))?;
+        builder.add(glob);
+    }
+    builder.build().context("couldn't build glob patterns")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(prefix: &str) -> BTreeMap<String, toml::Value> {
+        BTreeMap::from([
+            ("name".to_owned(), toml::Value::from("demo")),
+            ("branch_prefix".to_owned(), toml::Value::from(prefix)),
+        ])
+    }
+
+    #[test]
+    fn output_paths_map_dot_prefixes_and_jinja_suffix() {
+        assert_eq!(
+            output_path("dot_claude/settings.json.jinja").unwrap(),
+            (".claude/settings.json".to_owned(), true)
+        );
+        assert_eq!(
+            output_path("notes/dot_gitkeep").unwrap(),
+            ("notes/.gitkeep".to_owned(), false)
+        );
+        assert_eq!(output_path("dot_/x").unwrap(), ("dot_/x".to_owned(), false));
+        assert!(output_path("../escape").is_err());
+        assert!(output_path("workbay.toml").is_err());
+        assert!(output_path("dot_workbay/state.toml").is_err());
+    }
+
+    #[test]
+    fn builtin_default_renders_with_and_without_claude() {
+        let template = Template::load("default").unwrap();
+        assert_eq!(template.default_layers, vec!["claude"]);
+
+        let with = template
+            .render(&["claude".to_owned()], &vars("me"))
+            .unwrap();
+        for path in [
+            "AGENTS.md",
+            "README.md",
+            ".gitignore",
+            ".ignore",
+            "CLAUDE.md",
+            ".claude/settings.json",
+            "repos/.gitkeep",
+        ] {
+            assert!(with.files.contains_key(path), "missing {path}");
+        }
+        let settings: serde_json::Value =
+            serde_json::from_slice(&with.files[".claude/settings.json"]).unwrap();
+        let allow = settings["permissions"]["allow"].as_array().unwrap();
+        assert!(allow.iter().any(|v| v == "Bash(git push origin me/*)"));
+        let agents = String::from_utf8(with.files["AGENTS.md"].clone()).unwrap();
+        assert!(agents.starts_with("# demo: agent operating manual"));
+        assert!(agents.contains("/catchup"));
+        assert!(agents.contains("`me/<topic>`"));
+
+        let without = template.render(&[], &vars("")).unwrap();
+        assert!(!without.files.contains_key("CLAUDE.md"));
+        assert!(!without.files.keys().any(|p| p.starts_with(".claude/")));
+        let agents = String::from_utf8(without.files["AGENTS.md"].clone()).unwrap();
+        assert!(
+            !agents.contains("claude"),
+            "neutral AGENTS.md mentions claude"
+        );
+        assert!(!agents.contains("New branches get the prefix"));
+        let gitignore = String::from_utf8(without.files[".gitignore"].clone()).unwrap();
+        assert!(!gitignore.contains(".claude"));
+    }
+
+    #[test]
+    fn settings_json_is_valid_without_a_branch_prefix() {
+        let template = Template::load("default").unwrap();
+        let rendered = template.render(&["claude".to_owned()], &vars("")).unwrap();
+        let settings: serde_json::Value =
+            serde_json::from_slice(&rendered.files[".claude/settings.json"]).unwrap();
+        let allow = settings["permissions"]["allow"].as_array().unwrap();
+        assert!(
+            !allow
+                .iter()
+                .any(|v| v.as_str().unwrap().contains("git push"))
+        );
+    }
+
+    #[test]
+    fn unknown_layers_are_rejected() {
+        let template = Template::load("default").unwrap();
+        let err = template
+            .choose_layers(None, &["nope".to_owned()], &[])
+            .unwrap_err();
+        assert!(err.to_string().contains("has no layer 'nope'"), "{err}");
+        let layers = template
+            .choose_layers(None, &[], &["claude".to_owned()])
+            .unwrap();
+        assert_eq!(layers, Vec::<String>::new());
+    }
+
+    #[test]
+    fn missing_variables_are_errors() {
+        let template = Template::load("default").unwrap();
+        let err = template.render(&[], &BTreeMap::new()).unwrap_err();
+        assert!(format!("{err:#}").contains("undefined"), "{err:#}");
+    }
+
+    #[test]
+    fn classifier_follows_the_rules() {
+        let template = Template::load("default").unwrap();
+        let classifier = template.classifier().unwrap();
+        assert_eq!(classifier.classify("CLAUDE.md"), FileClass::Managed);
+        assert_eq!(classifier.classify("repos/.gitkeep"), FileClass::Managed);
+        assert_eq!(
+            classifier.classify(".claude/commands/wrap.md"),
+            FileClass::Managed
+        );
+        assert_eq!(
+            classifier.classify(".claude/settings.json"),
+            FileClass::Merge
+        );
+        assert_eq!(classifier.classify("AGENTS.md"), FileClass::Owned);
+        assert_eq!(classifier.classify("docs/CLAUDE.md"), FileClass::Owned);
+    }
+}
