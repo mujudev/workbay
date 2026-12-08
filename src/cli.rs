@@ -7,19 +7,102 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 const AFTER_HELP: &str = "\
 Get started:
-  wb init my-project      create a workspace in ./my-project
-  wb repo add <url>       clone a repo into it
+  wb init my-project        create a workspace in ./my-project
+  wb repo add <url>         clone a repo into it
   wb wt new <repo> <topic>  start a task in its own worktree
-  wb status               see every clone, worktree, PR, and owning plan
+  wb status                 see every clone, worktree, PR, and owning plan
 
-Any other command runs `wb-<command>` from your PATH, so you can add your own.";
+Any other command runs `wb-<command>` from your PATH, so you can add your own.
+Docs: https://github.com/mujudev/workbay";
+
+const INIT_EXAMPLES: &str = "\
+Examples:
+  wb init billing-fix                    create ./billing-fix
+  wb init                                turn the current directory into a workspace
+  wb init demo --without claude          leave out the Claude Code layer
+  wb init demo -t mine --var team=core   use your own template and set a variable";
+
+const UPGRADE_EXAMPLES: &str = "\
+Examples:
+  wb upgrade --dry-run         see what would change
+  wb upgrade                   apply it, then review with `git diff`
+  wb upgrade --var team=core   change a template variable and render again";
+
+const STATUS_EXAMPLES: &str = "\
+Columns:
+  CHANGES       uncommitted files, untracked ones included
+  BEHIND/AHEAD  commits behind and ahead of the branch's upstream
+  PR            the newest pull request for the branch (needs gh)
+  PLAN          the plan whose `repos:` block names this worktree or branch
+
+Examples:
+  wb status
+  wb status --offline
+  wb status --json | jq '.[] | select(.changes > 0)'";
+
+const SYNC_EXAMPLES: &str = "\
+Examples:
+  wb sync            every repo in workbay.toml
+  wb sync api web    only these two";
+
+const REPO_ADD_EXAMPLES: &str = "\
+Examples:
+  wb repo add git@github.com:acme/api.git --why \"the service we're changing\"
+  wb repo add https://github.com/acme/web.git --name frontend";
+
+const WT_NEW_EXAMPLES: &str = "\
+Examples:
+  wb wt new api fix-login           a new branch <prefix>/fix-login
+  wb wt new api feature/search      an existing branch, checked out as is
+  wb wt new api --pr 123            pull request #123
+  wb wt new api spike --base v2.0   a new branch starting at v2.0";
+
+const WT_RM_EXAMPLES: &str = "\
+Examples:
+  wb wt rm api fix-login       by worktree directory
+  wb wt rm api you/fix-login   by branch";
+
+const PLAN_NEW_EXAMPLES: &str = "\
+Examples:
+  wb plan new \"Fix rounding in invoices\"
+  wb plan new \"Fix rounding\" --task https://tracker.example.com/ENG-42";
+
+const BACKUP_EXAMPLES: &str = "\
+Examples:
+  wb backup                       push, or create the repo the first time
+  wb backup --name acme-billing   create the GitHub repo under another name";
+
+const CD_EXAMPLES: &str = "\
+Examples:
+  wb cd                 the workspace root
+  wb cd api             repos/api
+  wb cd api/fix-login   worktrees/api/fix-login
+  wb cd notes/plans     any directory in the workspace";
+
+const TEMPLATE_EXAMPLES: &str = "\
+Examples:
+  wb template ls
+  wb template show default
+  wb template new mine                   inherit from default, override what you need
+  wb template eject default --as mine    copy all of default to change everything";
+
+const COMPLETIONS_EXAMPLES: &str = "\
+Examples:
+  source <(wb completions zsh)    in ~/.zshrc
+  source <(wb completions bash)   in ~/.bashrc
+  wb completions fish | source    in ~/.config/fish/config.fish";
+
+const SHELL_INIT_EXAMPLES: &str = "\
+Examples:
+  eval \"$(wb shell-init zsh)\"     in ~/.zshrc
+  eval \"$(wb shell-init bash)\"    in ~/.bashrc
+  wb shell-init fish | source     in ~/.config/fish/config.fish";
 
 /// Scaffold and manage multi-repo workspaces for you and your coding agents.
 #[derive(Debug, Parser)]
 #[command(
     name = "wb",
     version,
-    propagate_version = true,
     max_term_width = 100,
     after_help = AFTER_HELP
 )]
@@ -35,14 +118,29 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Create a workspace from a template (in ./NAME, or the current directory).
+    #[command(after_help = INIT_EXAMPLES)]
     Init(InitArgs),
     /// Bring the workspace up to date with its template, keeping your edits.
+    ///
+    /// Files the template owns (like CLAUDE.md) are overwritten, and .claude/settings.json
+    /// is merged. Template changes to files the workspace owns (like AGENTS.md) aren't
+    /// applied: they go to .workbay/upgrade.diff for you or an agent to fold in.
+    #[command(after_help = UPGRADE_EXAMPLES)]
     Upgrade(UpgradeArgs),
     /// Show every clone and worktree: branch, changes, ahead/behind, PR, owning plan.
+    #[command(after_help = STATUS_EXAMPLES)]
     Status(StatusArgs),
     /// Print a short offline snapshot of the workspace, for agent session-start hooks.
+    ///
+    /// It lists open plans, repos and worktrees, and anything that needs attention. It's
+    /// fast, never touches the network, and always exits 0: problems are part of its
+    /// output. The Claude Code layer runs it when a session starts.
     Brief,
     /// Clone missing repos, then fetch and fast-forward the rest.
+    ///
+    /// A main clone is fast-forwarded only when it's clean and on its default branch;
+    /// otherwise it's fetched and left alone. Repos sync in parallel.
+    #[command(after_help = SYNC_EXAMPLES)]
     Sync(SyncArgs),
     /// Add, list, or remove the repos the workspace uses.
     #[command(subcommand)]
@@ -54,8 +152,14 @@ pub enum Command {
     #[command(subcommand)]
     Plan(PlanCommand),
     /// Push the workspace to its remote, creating a private GitHub repo the first time.
+    ///
+    /// With no `origin` remote, it creates a GitHub repo with gh (private unless your
+    /// config sets `backup.visibility`), adds it as `origin`, and pushes. After that it
+    /// pushes to `origin`, wherever that is.
+    #[command(after_help = BACKUP_EXAMPLES)]
     Backup(BackupArgs),
     /// Print a path in the workspace; with shell integration, change to it.
+    #[command(after_help = CD_EXAMPLES)]
     Cd(CdArgs),
     /// Print the workspace root.
     Root,
@@ -63,13 +167,22 @@ pub enum Command {
     #[command(subcommand)]
     Config(ConfigCommand),
     /// List, inspect, or customize templates.
-    #[command(subcommand)]
+    #[command(subcommand, after_help = TEMPLATE_EXAMPLES)]
     Template(TemplateCommand),
     /// Check your setup and the current workspace for problems.
+    ///
+    /// Each check prints ok, warn, or FAIL with what to do about it. Exits non-zero only
+    /// for failures, which are problems that stop workbay from working.
     Doctor,
     /// Print a shell completion script.
+    #[command(after_help = COMPLETIONS_EXAMPLES)]
     Completions(CompletionsArgs),
-    /// Print shell integration that lets `wb init`, `wb wt new`, and `wb cd` change directory.
+    /// Print shell integration, so wb can change your shell's directory.
+    ///
+    /// A program can't change its parent shell's directory, so this prints a small `wb`
+    /// shell function that wraps the binary and runs `cd` for it. `wb init`, `wb wt new`,
+    /// `wb cd`, and `wb wt rm` (when you're inside the worktree) use it.
+    #[command(after_help = SHELL_INIT_EXAMPLES)]
     ShellInit(ShellInitArgs),
     #[command(external_subcommand)]
     External(Vec<OsString>),
@@ -101,7 +214,7 @@ pub struct InitArgs {
     #[arg(long)]
     pub no_git: bool,
 
-    /// Back the workspace up to a new private GitHub repo after creating it.
+    /// Back the workspace up to a new GitHub repo (private by default) after creating it.
     #[arg(long, conflicts_with = "no_git")]
     pub backup: bool,
 }
@@ -137,6 +250,7 @@ pub struct SyncArgs {
 #[derive(Debug, Subcommand)]
 pub enum RepoCommand {
     /// Clone a repo into repos/ and add it to workbay.toml.
+    #[command(after_help = REPO_ADD_EXAMPLES)]
     Add {
         /// Clone URL (https, ssh, or a local path).
         url: String,
@@ -168,10 +282,19 @@ pub enum RepoCommand {
 #[derive(Debug, Subcommand)]
 pub enum WtCommand {
     /// Create a worktree for a branch or pull request, and print its path.
-    #[command(visible_alias = "add")]
+    ///
+    /// The worktree goes in worktrees/<repo>/, named after the branch without your prefix
+    /// and with each / turned into -. Gitignored files that match `worktree.copy` in your
+    /// config (.env files by default) are copied from the main clone, and the install
+    /// command for the repo's lockfile is suggested or run.
+    #[command(visible_alias = "add", after_help = WT_NEW_EXAMPLES)]
     New(WtNewArgs),
     /// Remove a worktree; refuses if work would be lost.
-    #[command(visible_alias = "rm")]
+    ///
+    /// Refuses when the worktree has uncommitted changes or commits that aren't on any
+    /// remote. Afterwards the local branch is deleted if git considers it merged, and kept
+    /// otherwise.
+    #[command(visible_alias = "rm", after_help = WT_RM_EXAMPLES)]
     Remove {
         /// Repo name.
         repo: String,
@@ -199,7 +322,7 @@ pub struct WtNewArgs {
     pub branch: Option<String>,
 
     /// Check out this pull request instead (works for forks; needs gh).
-    #[arg(long, conflicts_with = "branch")]
+    #[arg(long, value_name = "NUMBER", conflicts_with = "branch")]
     pub pr: Option<u32>,
 
     /// Start a new branch from this ref instead of the default branch.
@@ -218,6 +341,7 @@ pub struct WtNewArgs {
 #[derive(Debug, Subcommand)]
 pub enum PlanCommand {
     /// Create notes/plans/YYYY-MM-DD-<title>.md from the plan template, and print its path.
+    #[command(after_help = PLAN_NEW_EXAMPLES)]
     New {
         /// Plan title.
         title: String,
@@ -243,7 +367,8 @@ pub struct BackupArgs {
 
 #[derive(Debug, Args)]
 pub struct CdArgs {
-    /// `<repo>` for a main clone, `<repo>/<worktree>` for a worktree; empty for the root.
+    /// `<repo>` for a main clone, `<repo>/<worktree>` for a worktree, or any directory in
+    /// the workspace; empty for the root.
     pub target: Option<String>,
 }
 
@@ -279,7 +404,7 @@ pub enum TemplateCommand {
         /// Name for the new template.
         name: String,
         /// Template to inherit from.
-        #[arg(long, default_value = "default")]
+        #[arg(long, value_name = "TEMPLATE", default_value = "default")]
         from: String,
     },
     /// Copy a template's files into your config directory to customize all of it.
@@ -308,7 +433,6 @@ pub struct ShellInitArgs {
     pub shell: ShellKind,
 }
 
-/// Shells that `wb shell-init` supports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ShellKind {
     Bash,
@@ -325,5 +449,27 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn every_command_and_argument_has_help() {
+        fn check(command: &clap::Command, path: &str, missing: &mut Vec<String>) {
+            for sub in command.get_subcommands() {
+                let sub_path = format!("{path} {}", sub.get_name());
+                if sub.get_about().is_none() && sub.get_name() != "help" {
+                    missing.push(sub_path.clone());
+                }
+                for arg in sub.get_arguments() {
+                    let builtin = matches!(arg.get_id().as_str(), "help" | "version");
+                    if !builtin && arg.get_help().is_none() {
+                        missing.push(format!("{sub_path} <{}>", arg.get_id()));
+                    }
+                }
+                check(sub, &sub_path, missing);
+            }
+        }
+        let mut missing = Vec::new();
+        check(&Cli::command(), "wb", &mut missing);
+        assert!(missing.is_empty(), "no help text for: {missing:?}");
     }
 }
