@@ -7,7 +7,8 @@
 #   Homebrew).
 #
 # Both jobs are off until the repository variable RELEASES_ENABLED is "true", so nothing
-# is published by accident. They use the RELEASE_PLZ_TOKEN secret (a personal access
+# is published by accident, and they only run in this repository, never in a fork. Only
+# pushes to main start them, and only maintainers can push to main. They use the RELEASE_PLZ_TOKEN secret (a personal access
 # token) instead of GITHUB_TOKEN, because pushes made with GITHUB_TOKEN don't start other
 # workflows: CI wouldn't run on the release PR, and the tag wouldn't start the release.
 
@@ -25,16 +26,19 @@ jobs:
     name: Publish release
     if: github.repository_owner == 'mujudev' && vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: release-plz/action@v0.5
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
         env:
@@ -45,6 +49,7 @@ jobs:
     name: Open release PR
     if: github.repository_owner == 'mujudev' && vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
@@ -52,12 +57,14 @@ jobs:
       group: release-plz-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: release-plz/action@v0.5
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release-pr
         env:

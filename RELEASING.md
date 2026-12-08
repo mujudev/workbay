@@ -19,7 +19,7 @@ Nothing is published from an ordinary push: only merging a release PR releases.
 
 ## One-time setup
 
-Do these once, in order. Steps 1–4 work while the repo is private; publish only once it's public.
+Do these once, in order. Steps 1–4 work while the repo is private; publish only once it's public, and lock it down (step 6) right after.
 
 ### 1. crates.io
 
@@ -80,6 +80,18 @@ Make the repo public before the first release. The curl installer downloads from
 gh repo edit mujudev/workbay --visibility public --accept-visibility-change-consequences
 ```
 
+### 6. Lock it down
+
+Right after the repo goes public, apply the repository settings that keep CI and releases in maintainers' hands:
+
+```sh
+scripts/configure-github.sh
+```
+
+It makes pull requests from forks wait for a maintainer's approval before any workflow runs, allows only pinned, listed actions, protects `main` and the `v*` release tags with rulesets, and turns on Dependabot alerts, secret scanning, and private vulnerability reporting. The comment at the top of the script lists every setting. It's safe to run again; do so after renaming a CI job or adding an action to a workflow.
+
+Then check **Settings → Rules → Rulesets** and **Settings → Actions → General** on GitHub to confirm.
+
 ## Making a release
 
 1. Merge features and fixes to `main` as usual, with [Conventional Commit](CONTRIBUTING.md#commit-messages) messages.
@@ -115,5 +127,7 @@ git tag v0.1.0 && git push origin v0.1.0  # starts the binary release
 ## Changing the release setup
 
 - Targets, installers, and the tap are in `dist-workspace.toml`. After editing it, run `dist generate` to regenerate `.github/workflows/release.yml`, and commit both. Don't edit `release.yml` by hand: `dist` checks that it matches its config.
+- The actions `release.yml` uses are pinned to commits in `[dist.github-action-commits]` in `dist-workspace.toml`. Dependabot updates the pins in the other workflows but skips `release.yml`; update these by hand when you upgrade dist, then run `dist generate`.
+- The release workflow runs only for version tags (`pr-run-mode = "skip"`), so a pull request never starts it. Run `dist plan` locally to check a change to the release setup.
 - Upgrading dist: `brew upgrade cargo-dist`, set `cargo-dist-version` in `dist-workspace.toml`, run `dist generate`.
 - Check what a release would build without releasing: `dist plan`.
