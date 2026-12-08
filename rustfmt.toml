@@ -1,0 +1,14 @@
+# Formatting follows the Google Rust style guide:
+# https://google.github.io/styleguide/rustguide.html
+#
+# The unstable options below need nightly rustfmt. Run `just fmt` (or
+# `cargo +nightly fmt`); building and testing stay on stable.
+edition = "2024"
+style_edition = "2024"
+max_width = 100
+# One `use` per module: `use std::fs;` and `use std::path::Path;`, never
+# `use std::{fs, path::Path};`.
+imports_granularity = "Module"
+group_imports = "StdExternalCrate"
+hex_literal_case = "Lower"
+format_macro_matchers = true

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Enabled by `just setup`. Fast checks on every commit; `pre-push` runs the full suite.
+# Skip once with `git commit --no-verify`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+cargo +nightly fmt --all -- --check || {
+  echo "pre-commit: code isn't formatted; run 'just fmt' and stage the result" >&2
+  exit 1
+}
+cargo clippy --all-targets --locked --quiet -- -D warnings

@@ -1,0 +1,77 @@
+[package]
+name = "workbay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Scaffold and manage multi-repo workspaces for you and your coding agents"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mujudev/workbay"
+homepage = "https://github.com/mujudev/workbay"
+readme = "README.md"
+keywords = ["workspace", "worktree", "git", "agents", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+include = [
+  "/src",
+  "/templates",
+  "/README.md",
+  "/CHANGELOG.md",
+  "/LICENSE-MIT",
+  "/LICENSE-APACHE",
+]
+
+[[bin]]
+name = "wb"
+path = "src/main.rs"
+
+[dependencies]
+anstream = "1.0.1"
+anstyle = "1.0.15"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4.6.12"
+globset = "0.4.22"
+include_dir = "0.7.4"
+jiff = "1.1.0"
+minijinja = "3.1.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+similar = "3.2.1"
+toml = "1.2.3"
+toml_edit = "0.25.21"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+insta = "1.49.0"
+predicates = "3.1.4"
+tempfile = "3.27.0"
+
+# Lint levels. CI runs clippy with `-D warnings`, so every "warn" here fails the build.
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Google Rust style guide: prefer `expect` over `unwrap`, no `Rc`/`Arc` where unique
+# ownership works, `format!` over `+`, no leftover debugging.
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+rc_buffer = "warn"
+rc_mutex = "warn"
+clone_on_ref_ptr = "warn"
+string_add = "warn"
+str_to_string = "warn"
+# Pedantic lints that are noise for a binary crate with no public API.
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

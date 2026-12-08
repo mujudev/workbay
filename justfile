@@ -1,0 +1,47 @@
+# Developer tasks. Run `just` to list them, `just check` before pushing.
+# Install `just` with `brew install just` or `cargo install just`.
+
+# List the recipes.
+default:
+    @just --list
+
+# One-time setup: git hooks plus the nightly rustfmt used for formatting.
+setup:
+    git config core.hooksPath .githooks
+    rustup toolchain install nightly --profile minimal --component rustfmt
+    @echo "Also install: cargo-deny and typos (brew install cargo-deny typos-cli)"
+
+# Format the code (nightly rustfmt, for the Google style options in rustfmt.toml).
+fmt:
+    cargo +nightly fmt --all
+
+# Fail if the code isn't formatted.
+fmt-check:
+    cargo +nightly fmt --all -- --check
+
+# Clippy with every warning as an error.
+lint:
+    cargo clippy --all-targets --locked -- -D warnings
+
+# Run the test suite.
+test:
+    cargo test --locked
+
+# Check licenses, security advisories, and duplicate dependencies.
+deny:
+    cargo deny check
+
+# Spell-check code and docs.
+typos:
+    typos
+
+# Everything CI checks.
+check: fmt-check lint test deny typos
+
+# Review pending insta snapshot changes (needs `cargo install cargo-insta`).
+snapshots:
+    cargo insta review
+
+# Install `wb` from this checkout into ~/.cargo/bin.
+install:
+    cargo install --path . --locked

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Enabled by `just setup`. Rejects commit messages that aren't Conventional Commits.
+exec "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"
