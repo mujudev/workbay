@@ -30,9 +30,17 @@ pub fn run(command: &WtCommand) -> Result<()> {
 fn new(workspace: &Workspace, args: &WtNewArgs) -> Result<()> {
     let config = Config::load()?;
     let main = workspace.require_clone(&args.repo)?;
-    git::fetch(&main)?;
+    // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
+    // beats no worktree.
+    let fetched = git::fetch(&main);
     let default_branch = git::default_branch(&main)?;
     let origin_default = format!("origin/{default_branch}");
+    if let Err(err) = fetched {
+        ui::warn(format_args!("couldn't fetch {}: {err:#}", args.repo));
+        ui::note(format_args!(
+            "starting from {origin_default} as of the last fetch; run `wb sync` once the remote is reachable"
+        ));
+    }
     let repo_worktrees = workspace.worktrees_dir().join(&args.repo);
 
     let (path, branch) = if let Some(number) = args.pr {

@@ -568,3 +568,30 @@ fn copied_env_files_never_go_through_symlinks() {
         .stderr(contains("didn't copy config/.env"));
     assert!(!outside.join(".env").exists());
 }
+
+#[test]
+fn new_worktrees_start_from_the_last_fetch_when_fetching_fails() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args(["repo", "add", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    fs::rename(&upstream, env.path().join("moved.git")).unwrap();
+
+    env.wb(&root)
+        .args(["wt", "new", "app", "offline"])
+        .assert()
+        .success()
+        .stderr(contains("couldn't fetch app"))
+        .stderr(contains("origin/main as of the last fetch"));
+    assert_eq!(
+        env.git(
+            &root.join("worktrees/app/offline"),
+            &["branch", "--show-current"]
+        )
+        .trim(),
+        "tester/offline"
+    );
+}
