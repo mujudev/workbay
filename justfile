@@ -9,7 +9,7 @@ default:
 setup:
     git config core.hooksPath .githooks
     rustup toolchain install nightly --profile minimal --component rustfmt
-    @echo "Also install: cargo-deny and typos (brew install cargo-deny typos-cli)"
+    @echo "Also install: cargo-deny, typos, and shellcheck (brew install cargo-deny typos-cli shellcheck)"
 
 # Format the code (nightly rustfmt, for the Google style options in rustfmt.toml).
 fmt:
@@ -35,8 +35,12 @@ deny:
 typos:
     typos
 
+# Lint the shell scripts: git hooks, scripts/, and example plugins.
+shellcheck:
+    shellcheck scripts/*.sh .githooks/* examples/plugins/*
+
 # Everything CI checks.
-check: fmt-check lint test deny typos
+check: fmt-check lint test deny typos shellcheck
 
 # Review pending insta snapshot changes (needs `cargo install cargo-insta`).
 snapshots:

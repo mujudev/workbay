@@ -81,6 +81,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: crate-ci/typos@v1.53.0
 
+  shellcheck:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck scripts/*.sh .githooks/* examples/plugins/*
+
   commits:
     name: Conventional commits
     if: github.event_name == 'pull_request'
