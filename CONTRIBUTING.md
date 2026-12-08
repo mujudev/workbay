@@ -7,6 +7,7 @@ You need:
 - [Rust](https://rustup.rs) (stable; the version in `rust-version` in Cargo.toml or newer)
 - [just](https://github.com/casey/just), the task runner: `brew install just`
 - [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), [typos](https://github.com/crate-ci/typos), and [ShellCheck](https://www.shellcheck.net): `brew install cargo-deny typos-cli shellcheck`
+- Optional: [cargo-insta](https://insta.rs/docs/cli/), to review snapshot changes: `cargo install cargo-insta`
 
 Then, once per clone:
 
@@ -41,6 +42,8 @@ workbay follows the [Google Rust style guide](https://google.github.io/styleguid
 - **Traits:** only for generics or `dyn`, not to organize code.
 - **Iterators:** keep chains short; a `for` loop is often clearer.
 - **Output:** results go to stdout (paths, tables, JSON); notes, warnings, and errors go to stderr through `ui`, so scripts and the shell integration can read stdout.
+- **Untrusted input:** a workspace may be someone else's repo, so everything in it (`workbay.toml`, `.workbay/`, plans, symlinks) is untrusted. Validate names before they become paths, put `--` before positional arguments to `git`, and check paths with `workspace::reject_symlinks` before reading or writing workspace files.
+- **Comments:** doc comments say what a reader can't see from the name and signature: invariants, ordering, what `None` or `false` means, and why. Don't restate the code.
 
 ## Project layout
 
@@ -62,6 +65,7 @@ templates/default/     the built-in template, embedded in the binary
 tests/                 integration tests that run the real binary
 docs/                  user documentation beyond the README
 examples/              AGENTS.md Tools snippets and an example plugin
+scripts/               the commit-message check, and the GitHub settings script
 ```
 
 ## Tests
@@ -69,6 +73,7 @@ examples/              AGENTS.md Tools snippets and an example plugin
 - Unit tests live next to the code (`#[cfg(test)] mod tests`).
 - Integration tests in `tests/` run `wb` in temporary directories with an isolated home, config, and git identity, against local bare repos (see `tests/support/mod.rs`). They never touch the network or your real config. Add one for every user-visible behavior.
 - For a bug, write the failing test first.
+- `tests/help.rs` snapshots every command's `--help`. After changing help text in `src/cli.rs`, run `just snapshots` (or `INSTA_UPDATE=always cargo test --test help`) and review the change to `tests/snapshots/` like any other diff.
 
 ## Commit messages
 
@@ -85,4 +90,6 @@ Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for chang
 
 ## Pull requests
 
-CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, ShellCheck, and a commit-message check. Keep PRs to one change; a PR's commits should each pass `just check`.
+CI runs formatting, clippy, tests on Linux and macOS, the minimum Rust version, cargo-deny, spelling, ShellCheck, and a commit-message check. On a pull request from a fork, CI waits until a maintainer approves the run. Keep PRs to one change; a PR's commits should each pass `just check`.
+
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes, not in a pull request or issue.

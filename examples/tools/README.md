@@ -26,7 +26,7 @@ An entry for a task tracker answers the questions `/catchup` and `/wrap` ask:
 - **How plan statuses map to the tracker's.** Plans use `draft`, `active`, `blocked`, `done`, and `abandoned`.
 - **What needs a yes first:** usually creating tasks, commenting, and posting anywhere others will see it.
 
-Entries for notes, wikis, and chat answer where things live and what agents may change.
+Entries for notes, wikis, and chat say where to find what and what agents may change.
 
 ## Keeping it current
 

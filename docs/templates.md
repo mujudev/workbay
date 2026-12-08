@@ -35,8 +35,8 @@ mine/
 | Variable | Value |
 |---|---|
 | `name` | The workspace name. |
-| `branch_prefix` | The branch prefix, or `""` if there is none. |
-| `layers` | The enabled layers, e.g. `{% if "claude" in layers %}`. |
+| `branch_prefix` | The branch prefix, or `""` for none. |
+| `layers` | The workspace's layers, e.g. `{% if "claude" in layers %}`. |
 | `workbay_version` | The workbay version rendering the template. |
 | anything in `[vars]` | From your config, or `wb init --var key=value`. |
 

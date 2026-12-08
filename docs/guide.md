@@ -1,0 +1,176 @@
+# Guide
+
+This guide follows one project from setup to cleanup. Each command has more options than shown here: `wb <command> --help` lists them, with examples.
+
+## Set up once
+
+Install `wb` (see the [README](../README.md#install)), then add shell integration and completions to your shell's startup file:
+
+```sh
+eval "$(wb shell-init zsh)"     # or bash; for fish: wb shell-init fish | source
+source <(wb completions zsh)
+```
+
+Shell integration is a small `wb` function that lets `wb init`, `wb wt new`, and `wb cd` change your directory. Without it they print the path instead, and you `cd` yourself.
+
+Then check everything:
+
+```sh
+wb doctor
+```
+
+`wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too.
+
+Branches you create get a prefix, `<prefix>/<topic>`. By default it's your GitHub login, read from `gh`. To use something else, run `wb config edit` and set `branch_prefix`. [configuration.md](configuration.md) covers that and every other setting.
+
+## Start a workspace
+
+```sh
+wb init billing-fix
+```
+
+This creates `./billing-fix` from the default template, makes it a git repo, commits the files, and, with shell integration, moves you into it. Run `wb init` with no name to turn the current directory into a workspace instead; workbay keeps any files it already has.
+
+Open `AGENTS.md` and fill in two parts: the Scope line at the top and the Tools section, which tells agents where your tasks, notes, and docs live. [`examples/tools/`](../examples/tools/) has entries to paste for common trackers and wikis. `README.md` is for people: goals, status, and links.
+
+Some useful variations:
+
+```sh
+wb init billing-fix --without claude     # no Claude Code files
+wb init billing-fix --template mine      # your own template
+wb init billing-fix --backup             # also create a private GitHub repo for it
+```
+
+## Add the repos you need
+
+```sh
+wb repo add git@github.com:acme/billing-api.git --why "the service we're fixing"
+wb repo add git@github.com:acme/invoices-web.git --why "shows the rounded totals"
+```
+
+Each repo is cloned into `repos/<name>/` and recorded in `workbay.toml` with its reason. That record is what lets `wb sync` rebuild the workspace elsewhere, and the reason tells agents why the repo matters. `wb repo ls` lists them.
+
+The clones in `repos/` stay on their default branch. Nobody edits them: they're the clean base that new worktrees start from.
+
+## Work on a task
+
+A task gets a plan and a worktree.
+
+```sh
+wb plan new "Fix rounding in invoices"
+wb wt new billing-api fix-rounding
+```
+
+The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Its frontmatter has a `repos:` block. Record each worktree the task uses there:
+
+```yaml
+repos:
+  - repo: billing-api
+    branch: you/fix-rounding
+    worktree: worktrees/billing-api/fix-rounding
+    pr:
+```
+
+The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb wt new` copies gitignored files like `.env` from the main clone, then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
+
+Other ways to start a worktree:
+
+```sh
+wb wt new billing-api feature/search    # an existing branch, checked out as is
+wb wt new billing-api --pr 123          # someone's pull request, forks included (needs gh)
+wb wt new billing-api spike --base v2.0 # a new branch starting at a tag or commit
+```
+
+Move around with `wb cd`:
+
+```sh
+wb cd                           # the workspace root
+wb cd billing-api               # repos/billing-api
+wb cd billing-api/fix-rounding  # worktrees/billing-api/fix-rounding
+```
+
+## See where everything stands
+
+```sh
+wb status
+```
+
+`wb status` shows every main clone and worktree: its branch, uncommitted changes, commits behind and ahead of its upstream, its pull request, and the plan that owns it. It looks up pull requests with `gh`; `--offline` skips that, and `--json` prints the same data for scripts.
+
+`wb brief` prints a shorter version with the open plans, without touching the network. It's meant for the start of an agent session. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
+
+`wb plan ls` lists open plans; `--all` includes finished ones.
+
+## Work with agents
+
+Start your agent in the workspace root, so it reads `AGENTS.md`. With Claude Code, `claude --agent engineer` starts the workspace's engineer agent, and two commands help between sessions:
+
+- `/catchup` reads the plans, `wb status`, and your tracker (if the Tools section names one), then briefs you and recommends a next step.
+- `/wrap` updates plans, notes, and tasks, offers to remove finished worktrees, commits the workspace changes, and pushes them if the workspace has a remote.
+
+Several agents can work in one workspace at once. Give each its own plan and worktree. The PLAN column in `wb status` shows who owns which worktree, and the default `AGENTS.md` tells agents not to touch a worktree another plan owns, and to stage only their own files when committing.
+
+Agents commit workspace changes (plans, notes, decisions) to the workspace repo with message prefixes like `plan:` and `notes:`, so `git log` shows how the project evolved. Changes to `AGENTS.md` and agent configuration need your approval first.
+
+## Keep repos current
+
+```sh
+wb sync
+```
+
+`wb sync` fetches every repo and fast-forwards each main clone that's clean and on its default branch. A clone with local changes is fetched and left alone. Repos listed in `workbay.toml` but missing from `repos/` are cloned. Name repos to sync only those: `wb sync billing-api`.
+
+## Clean up
+
+When a pull request is merged:
+
+```sh
+wb wt rm billing-api fix-rounding
+```
+
+This removes the worktree. It refuses if the worktree has uncommitted changes or commits that aren't on any remote; `--force` overrides that. Afterwards it deletes the local branch if git considers it merged, and keeps it otherwise (squash merges, for example), telling you how to delete it.
+
+Set the plan's `status` to `done` and fill in its Outcome section. Plans stay where they are, so links to them keep working.
+
+`wb repo rm <name>` removes a repo the workspace no longer needs. It runs the same checks on the main clone, and refuses while the repo still has worktrees.
+
+## Back up and move to another machine
+
+```sh
+wb backup
+```
+
+The first time, `wb backup` creates a private GitHub repo for the workspace and pushes to it. After that it pushes to the same remote. The workspace repo holds your plans, notes, and configuration, and not the code: `repos/` and `worktrees/` are gitignored.
+
+On another machine, clone the workspace repo and rebuild it:
+
+```sh
+git clone git@github.com:you/billing-fix.git && cd billing-fix
+wb sync           # clones every repo in workbay.toml
+wb wt new billing-api fix-rounding   # recreate the worktrees you need
+```
+
+Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
+
+## Keep the workspace up to date
+
+When workbay or your template changes, bring the workspace along:
+
+```sh
+wb upgrade --dry-run   # see what would change
+wb upgrade             # apply it, then review with `git diff` and commit
+```
+
+Files the template owns are updated, `.claude/settings.json` is merged, and changes to files the workspace owns, like `AGENTS.md`, go to `.workbay/upgrade.diff` for you or an agent to fold in. [upgrades.md](upgrades.md) explains the details. To make a template of your own, see [templates.md](templates.md).
+
+## When something goes wrong
+
+Start with `wb doctor`. Errors from `wb` say what failed and what to try. Some common ones:
+
+| Message | What to do |
+|---|---|
+| `not inside a workspace` | `cd` into a workspace, or pass `-C <dir>`. |
+| `no clone at repos/<repo>` | Run `wb sync`, or `wb repo add <url>`. |
+| `couldn't get your GitHub login from gh` | Log in with `gh auth login`, or set `branch_prefix` in your config. |
+| `... has N uncommitted change(s)` from `wb wt rm` | Commit or stash the changes, or pass `--force` to discard them. |
+| `... is a symlink` | workbay doesn't follow symlinks inside `.workbay/`. Restore it from git. |

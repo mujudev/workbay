@@ -1,0 +1,130 @@
+# Configuration
+
+workbay works without a config file. When you want to change a default, your config lives at `~/.config/workbay/config.toml` (or `$XDG_CONFIG_HOME/workbay/config.toml` when `XDG_CONFIG_HOME` is set).
+
+```sh
+wb config init    # write a starter file with every setting commented out at its default
+wb config edit    # open it in $VISUAL or $EDITOR (creating it first if needed)
+wb config show    # print the settings in effect: your file plus the defaults
+wb config path    # print where the file is
+```
+
+An unknown key is an error, so a typo doesn't silently do nothing. `wb doctor` reports a config file that doesn't load.
+
+## The whole file
+
+Every setting, with its default:
+
+```toml
+template = "default"        # template for `wb init` when --template isn't given
+# layers = ["claude"]       # layers for new workspaces; unset means the template's defaults
+# branch_prefix = "you"     # unset means your GitHub login; "" means no prefix
+
+[vars]                      # extra variables for your own templates
+# team = "platform"
+
+[worktree]
+copy = [".env", ".env.*"]   # gitignored files copied into new worktrees
+copy_depth = 3              # how many directory levels deep to look for them
+install = "suggest"         # suggest | always | never
+install_commands = []       # checked before the built-in list
+
+[hooks]
+post_init = []              # shell commands run after `wb init`
+post_worktree = []          # shell commands run after `wb wt new`
+
+[backup]
+# owner = "your-org"        # unset means your GitHub login
+visibility = "private"      # private | internal | public
+```
+
+## New workspaces
+
+`template` picks the template `wb init` uses, and `layers` picks which of its layers to render. Leave `layers` unset to get the template's own defaults; for the built-in template that's `["claude"]`. `wb init --template`, `--with`, and `--without` override both for one workspace. `wb template ls` lists the templates you have.
+
+`[vars]` sets variables for your own templates, available as `{{ team }}` and so on. `wb init --var key=value` sets or overrides one for a single workspace. See [templates.md](templates.md#variables).
+
+## Branch names
+
+`wb wt new <repo> <topic>` names a new branch `<prefix>/<topic>`. The prefix comes from, in order:
+
+1. the `WORKBAY_BRANCH_PREFIX` environment variable,
+2. `branch_prefix` in your config,
+3. your GitHub login, if `gh` is installed and logged in.
+
+Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`.
+
+A workspace records the prefix it was created with, so changing your config later doesn't rename branches in existing workspaces. To change it in one workspace, run `wb upgrade --var branch_prefix=new-prefix` there. The environment variable still overrides it.
+
+Existing branches never get a prefix: `wb wt new api feature/search` checks out `feature/search` if it exists locally or on `origin`.
+
+## New worktrees
+
+A fresh worktree doesn't have the gitignored files from the main clone, like `.env`. `wb wt new` copies the ones that match `worktree.copy`:
+
+- The patterns match file names, not paths. `.env.*` matches `.env.local` in any directory.
+- It looks `copy_depth` levels deep (the repo root is level 1) and skips `.git` and `node_modules`.
+- It copies only files git ignores, and never overwrites a file the worktree already has.
+
+Set `copy = []` to turn copying off.
+
+Then it looks for a lockfile at the root of the new worktree and picks the matching install command. With `install = "suggest"` it prints the command; with `"always"` it runs it; with `"never"` it stays quiet. `wb wt new --install` and `--no-install` override the setting for one worktree.
+
+`install_commands` adds your own rules, checked before the built-in ones. The first rule whose lockfile exists wins:
+
+```toml
+[worktree]
+install_commands = [
+  { lockfile = "deno.lock", run = "deno install" },
+  { lockfile = "package-lock.json", run = "npm ci" },   # replaces the built-in npm rule
+]
+```
+
+The built-in rules, in order:
+
+| Lockfile | Command |
+|---|---|
+| `pnpm-lock.yaml` | `pnpm install` |
+| `bun.lockb`, `bun.lock` | `bun install` |
+| `yarn.lock` | `yarn install` |
+| `package-lock.json` | `npm install` |
+| `uv.lock` | `uv sync` |
+| `poetry.lock` | `poetry install` |
+| `Pipfile.lock` | `pipenv install` |
+| `Cargo.lock` | `cargo fetch` |
+| `go.sum` | `go mod download` |
+| `Gemfile.lock` | `bundle install` |
+| `mix.lock` | `mix deps.get` |
+| `composer.lock` | `composer install` |
+
+Install commands run with `sh -c` in the new worktree.
+
+## Hooks
+
+Hooks are shell commands that run after workbay creates something. Each runs with `sh -c`; a failing hook prints a warning and doesn't undo anything.
+
+| Hook | Runs in | Environment |
+|---|---|---|
+| `post_init` | the new workspace, after `wb init` | `WORKBAY_ROOT`, `WORKBAY_NAME` |
+| `post_worktree` | the new worktree, after `wb wt new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO`, `WORKBAY_BRANCH`, `WORKBAY_WORKTREE` |
+
+```toml
+[hooks]
+post_init = ["code \"$WORKBAY_ROOT\""]
+post_worktree = ["direnv allow", "echo \"ready: $WORKBAY_BRANCH\""]
+```
+
+Hooks come only from your own config. A workspace can't add any.
+
+## Backups
+
+`wb backup` pushes the workspace to its `origin` remote. The first time, when there's no remote, it creates a GitHub repo with `gh` under `backup.owner` (default: your login) with `backup.visibility` (default: private), and pushes to it. The repo is named after the workspace unless you pass `--name`.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `WORKBAY_CONFIG` | Use this config file instead. Your templates are then in `templates/` next to it. |
+| `XDG_CONFIG_HOME` | The config directory's parent, if it's an absolute path. |
+| `WORKBAY_BRANCH_PREFIX` | The branch prefix, over everything else. |
+| `VISUAL`, `EDITOR` | The editor `wb config edit` opens (default: `vi`). |

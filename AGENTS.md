@@ -11,11 +11,15 @@ workbay is a Rust CLI (`wb`) that scaffolds and manages multi-repo workspaces fo
 ## Rules
 
 - Follow the [Google Rust style guide](https://google.github.io/styleguide/rustguide.html); CONTRIBUTING.md lists the rules tools don't enforce. clippy runs pedantic with warnings as errors.
-- Every user-visible behavior gets an integration test in `tests/` (see `tests/support/mod.rs` for the isolated environment). Bug fixes start with a failing test.
+- Every user-visible behavior gets an integration test in `tests/` (see `tests/support/mod.rs` for the isolated environment). Bug fixes start with a failing test. Tests never touch the network: use local bare repos (`Env::upstream`).
+- Help text lives in `src/cli.rs` and is snapshotted by `tests/help.rs`. After changing it, run `INSTA_UPDATE=always cargo test --test help` and check the diff in `tests/snapshots/`.
+- Workspace contents are untrusted (a workspace can be someone else's repo): validate names before they become paths, put `--` before positional `git` arguments, and call `workspace::reject_symlinks` before reading or writing workspace files.
 - Data goes to stdout; notes, warnings, and errors go to stderr through `src/ui.rs`.
 - Error messages say what failed and what the user can do about it.
 - Nothing user- or company-specific: no hardcoded paths, accounts, trackers, or tools. Make it configurable (`src/config.rs`) or leave it to the template's `AGENTS.md`.
 - The built-in template is in `templates/default/`. Its dotfiles use `dot_` names and rendered files end in `.jinja` (see docs/templates.md), so nothing in it is picked up as configuration for this repo.
 - Commit messages are Conventional Commits (`feat:`, `fix:`, `docs:`, ...); they drive versioning and the changelog. Don't bump versions or edit CHANGELOG.md by hand: release-plz does (RELEASING.md).
 - Changing `dist-workspace.toml` means running `dist generate` and committing `.github/workflows/release.yml` with it.
+- Workflows pin third-party actions to a commit SHA with the version in a comment. A new action also goes in the allowed list in `scripts/configure-github.sh`.
+- Comments say what the code can't: invariants, ordering, and why. Don't add doc comments that restate a function's name.
 - `examples/plugins/` scripts are tested in `tests/repos.rs` and linted with ShellCheck; keep both passing when you change them.
