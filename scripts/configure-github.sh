@@ -2,8 +2,8 @@
 #
 # Apply the repository settings that keep workbay's CI and releases in maintainers'
 # hands. Run it as a repository admin once the repo is public (GitHub's free plan only
-# offers rulesets and the fork approval policy on public repos), and again whenever a
-# workflow starts using a new action. Running it twice changes nothing.
+# offers rulesets, environments, and the fork approval policy on public repos), and again
+# whenever a workflow starts using a new action. Running it twice changes nothing.
 #
 # Usage: scripts/configure-github.sh [owner/repo]   (default: this checkout's repo)
 #
@@ -14,6 +14,8 @@
 # - Pull requests merge by rebasing: no merge commits or squash merges, and main's
 #   history stays linear.
 # - main: no force pushes or deletion; changes go through a pull request with passing CI.
+# - A `release` environment that only main can use. Once crates.io trusted publishing is
+#   set up (RELEASING.md), crates.io accepts a publish only from a job in it.
 # - v* tags (which start a release) can only be created, moved, or deleted by admins.
 # - Dependabot alerts and security updates, secret scanning with push protection, and
 #   private vulnerability reporting.
@@ -54,6 +56,20 @@ ruleset() {
     api PUT "rulesets/$id" "$body"
   else
     api POST rulesets "$body"
+  fi
+}
+
+# Creates the deployment environment $1, or updates it, so that only main can use it.
+# shellcheck disable=SC2329 # called through `step`
+environment() {
+  local name="$1" branches
+  api PUT "environments/$name" \
+    '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' ||
+    return
+  branches="$(gh api "repos/$repo/environments/$name/deployment-branch-policies" \
+    --jq '.branch_policies[].name')" || return
+  if ! grep -qx main <<<"$branches"; then
+    api POST "environments/$name/deployment-branch-policies" '{"name": "main", "type": "branch"}'
   fi
 }
 
@@ -137,6 +153,8 @@ step "ruleset: only admins create, move, or delete v* tags" \
     \"bypass_actors\": $admin_bypass,
     \"rules\": [{\"type\": \"creation\"}, {\"type\": \"update\"}, {\"type\": \"deletion\"}]
   }"
+
+step "environment: release, usable only from main" environment release
 
 step "Dependabot alerts" api PUT vulnerability-alerts
 step "Dependabot security updates" api PUT automated-security-fixes

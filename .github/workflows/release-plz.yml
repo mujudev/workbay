@@ -13,8 +13,9 @@
 # They use the RELEASE_PLZ_TOKEN secret (a personal access token) instead of GITHUB_TOKEN,
 # because pushes made with GITHUB_TOKEN don't start other workflows: CI wouldn't run on
 # the release PR, and the tag wouldn't start the release. Only the publishing job gets
-# CARGO_REGISTRY_TOKEN. crates.io's trusted publishing config names this file, so renaming
-# it breaks publishing (RELEASING.md, "Trusted publishing").
+# CARGO_REGISTRY_TOKEN. crates.io's trusted publishing config names this file and the
+# `release` environment, so renaming either breaks publishing (RELEASING.md, "Trusted
+# publishing").
 
 name: Release-plz
 

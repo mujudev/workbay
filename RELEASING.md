@@ -86,9 +86,9 @@ Right after the repo goes public, apply the repository settings that keep CI and
 scripts/configure-github.sh
 ```
 
-It makes pull requests from forks wait for a maintainer's approval before any workflow runs, allows only pinned, listed actions, protects `main` and the `v*` release tags with rulesets, and turns on Dependabot alerts, secret scanning, and private vulnerability reporting. The comment at the top of the script lists every setting. It's safe to run again; do so after adding an action to a workflow.
+It makes pull requests from forks wait for a maintainer's approval before any workflow runs, allows only pinned, listed actions, protects `main` and the `v*` release tags with rulesets, creates a `release` environment that only `main` can use, and turns on Dependabot alerts, secret scanning, and private vulnerability reporting. The comment at the top of the script lists every setting. It's safe to run again; do so after adding an action to a workflow.
 
-Then check **Settings → Rules → Rulesets** and **Settings → Actions → General** on GitHub to confirm.
+Then check **Settings → Rules → Rulesets**, **Settings → Environments**, and **Settings → Actions → General** on GitHub to confirm.
 
 ## Making a release
 
@@ -116,22 +116,22 @@ git tag v0.1.0 && git push origin v0.1.0  # starts the binary release
 
 ### Trusted publishing
 
-crates.io won't accept a crate's first version through [trusted publishing](https://crates.io/docs/trusted-publishing), so 0.1.0 goes out with `CARGO_REGISTRY_TOKEN`. Switch right after, so no long-lived crates.io token is stored anywhere: GitHub vouches for each run of the release workflow, and crates.io gives that run a token that expires after 30 minutes.
+crates.io won't accept a crate's first version through [trusted publishing](https://crates.io/docs/trusted-publishing), so 0.1.0 goes out with `CARGO_REGISTRY_TOKEN`. Switch right after, so no long-lived crates.io token is stored anywhere: GitHub vouches for each run of the release workflow, and crates.io gives that run a token that expires after 30 minutes. The run must also be in the `release` environment, which `scripts/configure-github.sh` creates and limits to `main`.
 
-1. On crates.io, open the crate's **Settings → Trusted Publishing**, choose **Add → GitHub**, and enter owner `mujudev`, repository `workbay`, and workflow filename `release-plz.yml`. Leave the environment empty.
-2. In a pull request, edit `.github/workflows/release-plz.yml`: add `id-token: write` to the `release-plz-release` job's `permissions`, and delete that job's `CARGO_REGISTRY_TOKEN` line. Without that line, release-plz asks crates.io for a token itself. Merge it, and check that the next release publishes.
+1. On crates.io, open the crate's **Settings → Trusted Publishing**, choose **Add → GitHub**, and enter owner `mujudev`, repository `workbay`, workflow filename `release-plz.yml`, and environment `release`.
+2. In a pull request, edit the `release-plz-release` job in `.github/workflows/release-plz.yml`: add `environment: release`, add `id-token: write` to its `permissions`, and delete its `CARGO_REGISTRY_TOKEN` line. Without that line, release-plz asks crates.io for a token itself. Merge it, and check that the next release publishes.
 3. Delete the secret, and revoke the token under crates.io → Account Settings → API Tokens if it hasn't expired:
 
    ```sh
    gh secret delete CARGO_REGISTRY_TOKEN --repo mujudev/workbay
    ```
 
-crates.io only trusts the workflow file it was given, so renaming `release-plz.yml` breaks publishing until you update the setting there.
+crates.io only trusts the workflow file and environment it was given, so renaming either breaks publishing until you update the setting there.
 
 ## When something goes wrong
 
 - **No release PR appears.** Check that `RELEASES_ENABLED` is `true` and that the Release-plz workflow ran. A run that fails at "Run release-plz" usually means `RELEASE_PLZ_TOKEN` is missing or expired.
-- **crates.io publish failed.** The token is missing, expired, or lacks a scope. With trusted publishing, check that the `release-plz-release` job has `id-token: write` and that the crates.io setting names `release-plz.yml`. Fix it and rerun the failed job. If the version did get published, don't try to publish it again: crates.io versions can't be overwritten, only [yanked](https://doc.rust-lang.org/cargo/commands/cargo-yank.html). Release the fix as the next version.
+- **crates.io publish failed.** The token is missing, expired, or lacks a scope. With trusted publishing, check that the `release-plz-release` job has `environment: release` and `id-token: write`, and that the crates.io setting names `release-plz.yml` and `release`. Fix it and rerun the failed job. If the version did get published, don't try to publish it again: crates.io versions can't be overwritten, only [yanked](https://doc.rust-lang.org/cargo/commands/cargo-yank.html). Release the fix as the next version.
 - **The tag was pushed but no "Release" workflow ran.** The tag was pushed with `GITHUB_TOKEN`; check `RELEASE_PLZ_TOKEN`. To run the release for an existing tag, delete the tag's GitHub Release if one exists, then push the tag again: `git push origin :refs/tags/v0.2.0 && git push origin v0.2.0`.
 - **A build target failed.** Rerun the failed jobs from the Actions tab. The GitHub Release is only published when every build succeeds.
 - **Homebrew wasn't updated.** Check `HOMEBREW_TAP_TOKEN` and that `mujudev/homebrew-tap` exists.
