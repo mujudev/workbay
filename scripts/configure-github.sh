@@ -114,6 +114,7 @@ step "allowed actions: GitHub's own and the ones the workflows use" \
       "Swatinem/rust-cache@*",
       "EmbarkStudios/cargo-deny-action@*",
       "crate-ci/typos@*",
+      "zizmorcore/zizmor-action@*",
       "release-plz/action@*"
     ]
   }'

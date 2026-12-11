@@ -10,7 +10,7 @@ setup:
     git config core.hooksPath .githooks
     git config pull.rebase true
     rustup toolchain install nightly --profile minimal --component rustfmt
-    @echo "Also install: cargo-deny, typos, and shellcheck (brew install cargo-deny typos-cli shellcheck)"
+    @echo "Also install: cargo-deny, typos, zizmor, and shellcheck (brew install cargo-deny typos-cli zizmor shellcheck)"
 
 # Format the code (nightly rustfmt, for the Google style options in rustfmt.toml).
 fmt:
@@ -36,6 +36,10 @@ deny:
 typos:
     typos
 
+# Security checks for the GitHub workflows and Dependabot config (.github/zizmor.yml).
+zizmor:
+    zizmor --offline .
+
 # Lint the shell scripts: git hooks, scripts/, and example plugins.
 shellcheck:
     shellcheck scripts/*.sh .githooks/* examples/plugins/*
@@ -46,7 +50,7 @@ package:
     cargo package --locked --allow-dirty --target-dir target/package-check
 
 # Everything CI checks.
-check: fmt-check lint test package deny typos shellcheck
+check: fmt-check lint test package deny typos zizmor shellcheck
 
 # Review pending insta snapshot changes (needs `cargo install cargo-insta`).
 snapshots:

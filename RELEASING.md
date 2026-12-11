@@ -141,5 +141,5 @@ crates.io only trusts the workflow file and environment it was given, so renamin
 - Targets, installers, and the tap are in `dist-workspace.toml`. After editing it, run `dist generate` to regenerate `.github/workflows/release.yml`, and commit both. Don't edit `release.yml` by hand: `dist` checks that it matches its config.
 - The actions `release.yml` uses are pinned to commits in `[dist.github-action-commits]` in `dist-workspace.toml`. Dependabot updates the pins in the other workflows but skips `release.yml`; update these by hand when you upgrade dist, then run `dist generate`.
 - The release workflow runs only for version tags (`pr-run-mode = "skip"`), so a pull request never starts it. Run `dist plan` locally to check a change to the release setup.
-- Upgrading dist: `brew upgrade cargo-dist`, set `cargo-dist-version` in `dist-workspace.toml`, run `dist generate`.
+- Upgrading dist: `brew upgrade cargo-dist`, set `cargo-dist-version` in `dist-workspace.toml`, run `dist generate`. zizmor's exceptions for `release.yml` (`.github/zizmor.yml`) were reviewed for one dist version; check the new workflow with `zizmor --no-config .github/workflows/release.yml`.
 - Check what a release would build without releasing: `dist plan`.
