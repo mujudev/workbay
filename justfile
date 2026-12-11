@@ -40,8 +40,13 @@ typos:
 shellcheck:
     shellcheck scripts/*.sh .githooks/* examples/plugins/*
 
+# Build the crate from the files it would publish, as `cargo publish` does. It uses its
+# own target directory: sharing target/ can make a stale target/debug/wb look fresh.
+package:
+    cargo package --locked --allow-dirty --target-dir target/package-check
+
 # Everything CI checks.
-check: fmt-check lint test deny typos shellcheck
+check: fmt-check lint test package deny typos shellcheck
 
 # Review pending insta snapshot changes (needs `cargo install cargo-insta`).
 snapshots:
