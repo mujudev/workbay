@@ -16,7 +16,8 @@
 # - main: no force pushes or deletion; changes go through a pull request with passing CI.
 # - A `release` environment that only main can use. Once crates.io trusted publishing is
 #   set up (RELEASING.md), crates.io accepts a publish only from a job in it.
-# - v* tags (which start a release) can only be created, moved, or deleted by admins.
+# - Only admins can create, move, or delete tags. The release workflow starts on any tag
+#   with a version number in it, not just v*, and puts the tag name in shell commands.
 # - Dependabot alerts and security updates, secret scanning with push protection, and
 #   private vulnerability reporting.
 # Admins can bypass the branch and tag rules, so a maintainer can't lock themselves out.
@@ -144,12 +145,12 @@ step "ruleset: main needs a pull request with passing CI and linear history" \
     ]
   }"
 
-step "ruleset: only admins create, move, or delete v* tags" \
-  ruleset "release tags" "{
-    \"name\": \"release tags\",
+step "ruleset: only admins create, move, or delete tags" \
+  ruleset tags "{
+    \"name\": \"tags\",
     \"target\": \"tag\",
     \"enforcement\": \"active\",
-    \"conditions\": {\"ref_name\": {\"include\": [\"refs/tags/v*\"], \"exclude\": []}},
+    \"conditions\": {\"ref_name\": {\"include\": [\"~ALL\"], \"exclude\": []}},
     \"bypass_actors\": $admin_bypass,
     \"rules\": [{\"type\": \"creation\"}, {\"type\": \"update\"}, {\"type\": \"deletion\"}]
   }"
