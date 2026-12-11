@@ -1,5 +1,7 @@
-# Dependabot opens grouped update PRs once a month. Commit messages follow Conventional
-# Commits so CI's commit check and release-plz accept them.
+# Dependabot opens grouped update PRs once a month. It only proposes versions that have
+# been out for 7 days, so a compromised release is likely to be pulled first; security
+# updates aren't delayed. Commit messages follow Conventional Commits so CI's commit check
+# and release-plz accept them.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,6 +11,8 @@ updates:
       - .github/workflows/release.yml
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -20,6 +24,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       dependencies:
         update-types: [minor, patch]
