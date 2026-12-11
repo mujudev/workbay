@@ -97,7 +97,7 @@ Then check **Settings → Rules → Rulesets**, **Settings → Environments**, a
 3. Merge it.
 4. Watch the "Release-plz" and then the "Release" workflows on the Actions tab. When both finish:
    - [crates.io/crates/workbay](https://crates.io/crates/workbay) shows the new version,
-   - the GitHub Release has the binaries and `workbay-installer.sh`,
+   - the GitHub Release has the binaries and `workbay-installer.sh`, and `gh attestation verify <archive> --repo mujudev/workbay` passes for a downloaded archive,
    - `mujudev/homebrew-tap` has an updated `Formula/workbay.rb`.
 5. Smoke-test an install:
 

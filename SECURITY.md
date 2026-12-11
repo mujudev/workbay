@@ -10,6 +10,14 @@ Include what you found, how to reproduce it, and the workbay version (`wb --vers
 
 Fixes go into the latest release only. Upgrade to it before reporting.
 
+## Checking a download
+
+Each release archive on the [releases page](https://github.com/mujudev/workbay/releases) has a signed record of the workflow run that built it. To check that an archive you downloaded was built by this repository's release workflow, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify workbay-aarch64-apple-darwin.tar.xz --repo mujudev/workbay
+```
+
 ## What counts
 
 workbay runs `git`, `gh`, and shell commands from your own config, and it reads workspaces that other people may have created. We treat these as vulnerabilities:
