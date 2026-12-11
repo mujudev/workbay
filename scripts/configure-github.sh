@@ -111,7 +111,6 @@ step "allowed actions: GitHub's own and the ones the workflows use" \
     "github_owned_allowed": true,
     "verified_allowed": false,
     "patterns_allowed": [
-      "dtolnay/rust-toolchain@*",
       "Swatinem/rust-cache@*",
       "EmbarkStudios/cargo-deny-action@*",
       "crate-ci/typos@*",
