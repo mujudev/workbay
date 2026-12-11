@@ -7,9 +7,8 @@ Releases are automated. You merge a pull request; CI does the rest. This page ex
 Three tools, each doing one job:
 
 1. **[release-plz](https://release-plz.dev)** (`.github/workflows/release-plz.yml`, `release-plz.toml`). On every push to `main`, it opens or updates a pull request titled like "chore: release v0.2.0". That PR bumps `version` in `Cargo.toml` and adds the new section to `CHANGELOG.md`, both worked out from the commit messages since the last release:
-   - any `feat:` commit means a minor bump (0.1.0 → 0.2.0),
-   - otherwise a patch bump (0.1.0 → 0.1.1),
-   - a breaking change (`feat!:`) also means a minor bump while the version is below 1.0, and a major bump after.
+   - below 1.0, while workbay is in beta: a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) bumps the minor version (0.1.0 → 0.2.0), and anything else bumps the patch version (0.1.0 → 0.1.1),
+   - from 1.0: a breaking change bumps the major version (1.2.0 → 2.0.0), `feat:` the minor version (1.2.0 → 1.3.0), and anything else the patch version.
 
    You can edit the PR (reword the changelog, say) before merging.
 2. When you **merge the release PR**, release-plz publishes the crate to **crates.io** (so `cargo install workbay` works) and pushes the git tag `v0.2.0`.
@@ -113,6 +112,10 @@ The first release is 0.1.0, the version already in `Cargo.toml`. Since the crate
 cargo publish                          # uses your local crates.io login: `cargo login` first
 git tag v0.1.0 && git push origin v0.1.0  # starts the binary release
 ```
+
+### Leaving beta
+
+workbay stays below 1.0 until its commands, flags, `--json` output, config format, and template layout are settled; the README says so. To release 1.0.0, edit the release PR before merging it: set `version` in `Cargo.toml` to `1.0.0`, run `cargo check` to update `Cargo.lock`, change the version heading in `CHANGELOG.md`, and push to the PR's branch. After 1.0, every breaking change means a new major version, so make them rarely, and update the README's status line.
 
 ### Trusted publishing
 

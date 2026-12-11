@@ -81,12 +81,12 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org): `typ
 
 | Type | Use for | Version bump (before 1.0) |
 |---|---|---|
-| `feat` | A user-visible feature | minor (0.1.0 → 0.2.0) |
+| `feat` | A user-visible feature | patch (0.1.0 → 0.1.1) |
 | `fix` | A user-visible bug fix | patch (0.1.0 → 0.1.1) |
 | `perf` | Faster, same behavior | patch |
 | `docs`, `test`, `refactor`, `style`, `build`, `ci`, `chore` | Everything else | patch, and left out of the changelog where it doesn't matter to users |
 
-Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for changes that break existing workspaces, configs, or templates.
+Add `!` after the type (`feat!: ...`), or a `BREAKING CHANGE:` footer, for changes that break existing commands, flags, `--json` output, workspaces, configs, or templates. Before 1.0, that bumps the minor version (0.1.0 → 0.2.0). From 1.0, it bumps the major version, and `feat` bumps the minor.
 
 ## Pull requests
 
