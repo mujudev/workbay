@@ -2,8 +2,8 @@
 #
 # Apply the repository settings that keep workbay's CI and releases in maintainers'
 # hands. Run it as a repository admin once the repo is public (GitHub's free plan only
-# offers rulesets and the fork approval policy on public repos), and again whenever the
-# CI jobs or the actions the workflows use change. Running it twice changes nothing.
+# offers rulesets and the fork approval policy on public repos), and again whenever a
+# workflow starts using a new action. Running it twice changes nothing.
 #
 # Usage: scripts/configure-github.sh [owner/repo]   (default: this checkout's repo)
 #
@@ -63,14 +63,10 @@ fi
 
 admin_bypass='[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]'
 
-# Job names from .github/workflows/ci.yml. 15368 is the GitHub Actions app, so other
-# apps can't satisfy a check by posting a status with the same name.
-checks=""
-for job in "Format" "Clippy" "Test (ubuntu-latest)" "Test (macos-latest)" \
-  "Minimum Rust version" "Licenses and advisories" "Spelling" "Shell scripts" \
-  "Conventional commits"; do
-  checks+="${checks:+, }{\"context\": \"$job\", \"integration_id\": 15368}"
-done
+# The "CI passed" job in .github/workflows/ci.yml, which passes only when every other job
+# does. 15368 is the GitHub Actions app, so other apps can't satisfy the check by posting
+# a status with the same name.
+checks='{"context": "CI passed", "integration_id": 15368}'
 
 step "rebase merges only; delete branches after merge; no wiki" \
   api PATCH "" '{

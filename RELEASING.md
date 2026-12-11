@@ -86,7 +86,7 @@ Right after the repo goes public, apply the repository settings that keep CI and
 scripts/configure-github.sh
 ```
 
-It makes pull requests from forks wait for a maintainer's approval before any workflow runs, allows only pinned, listed actions, protects `main` and the `v*` release tags with rulesets, and turns on Dependabot alerts, secret scanning, and private vulnerability reporting. The comment at the top of the script lists every setting. It's safe to run again; do so after renaming a CI job or adding an action to a workflow.
+It makes pull requests from forks wait for a maintainer's approval before any workflow runs, allows only pinned, listed actions, protects `main` and the `v*` release tags with rulesets, and turns on Dependabot alerts, secret scanning, and private vulnerability reporting. The comment at the top of the script lists every setting. It's safe to run again; do so after adding an action to a workflow.
 
 Then check **Settings → Rules → Rulesets** and **Settings → Actions → General** on GitHub to confirm.
 

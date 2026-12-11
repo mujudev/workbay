@@ -149,3 +149,15 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
+  # The only check the main ruleset requires (scripts/configure-github.sh). A new job
+  # blocks merges once it's listed in `needs`. GitHub treats a required job that was
+  # skipped as passing, so this job always runs and checks the results itself.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [fmt, clippy, test, msrv, package, deny, typos, shellcheck, commits]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
