@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0](https://github.com/mujudev/workbay/releases/tag/v0.1.0) - 2026-12-16
+
+### Added
+
+- add --json to `wb worktree ls` and `wb plan ls`
+- *(cli)* name the worktree command `worktree`, with `wt` as its alias
+- *(template)* deny more credential files and add an opt-in sandbox layer
+- *(wt)* start from the last fetch when fetching fails
+- *(cli)* show examples and fuller descriptions in --help
+- port workspace scaffolding and management to the wb CLI
+
+### Fixed
+
+- keep workspace contents from reaching outside the workspace
+
+### Other
+
+- say workbay is in beta until 1.0, and fix the version bump rules
+- *(deps)* update serde to 1.0.230, since 1.0.229 was yanked
+- *(status)* one gh call per repo and one git call per worktree
+- add user guides and a security policy
+- drop doc comments that restate the code
+- add AGENTS.md tool examples and an example wb-open plugin
+- add README, contributing guide, template guide, and agent instructions
+- cover optional template variables in strict mode
+- automate releases with release-plz and dist
+- set up Rust project with lint, CI, and license files
