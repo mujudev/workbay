@@ -18,13 +18,16 @@ pr_labels = ["release"]
 # release-plz's default template, except that the release date goes on its own line instead
 # of in the heading. dist names the GitHub Release after this heading, so the title is just
 # the version ("0.2.0"), as most projects' are, and the changelog still has the date.
+# Keep the blank lines: the first one separates the entry from the heading above it.
 [changelog]
 body = """
+
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %}
 
 Released on {{ timestamp | date(format="%Y-%m-%d") }}.
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}
+
 {% for commit in commits %}
 {%- if commit.scope -%}
 - *({{commit.scope}})* {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }}{%- if commit.links %} ({% for link in commit.links %}[{{link.text}}]({{link.href}}) {% endfor -%}){% endif %}
