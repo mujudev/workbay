@@ -15,7 +15,9 @@ Released on 2026-12-16.
 
 - *(deps)* bump jiff from 1.1.0 to 1.1.1 in the dependencies group
 
-## [0.1.0](https://github.com/mujudev/workbay/releases/tag/v0.1.0) - 2026-12-16
+## [0.1.0](https://github.com/mujudev/workbay/releases/tag/v0.1.0)
+
+Released on 2026-12-16.
 
 ### Added
 
