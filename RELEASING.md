@@ -133,6 +133,7 @@ crates.io only trusts the workflow file and environment it was given, so renamin
 
 ## When something goes wrong
 
+- **A job fails at "Set up job" with "actions … are not allowed".** An action, or an action that one of ours calls, isn't in the allowed list. This happens when Dependabot updates a composite action such as `release-plz/action` and the new version calls another action. Add it to the list in `scripts/configure-github.sh`, run the script, and rerun the failed jobs.
 - **No release PR appears.** Check that `RELEASES_ENABLED` is `true` and that the Release-plz workflow ran. A run that fails at "Run release-plz" usually means `RELEASE_PLZ_TOKEN` is missing or expired.
 - **crates.io publish failed.** The token is missing, expired, or lacks a scope. With trusted publishing, check that the `release-plz-release` job has `environment: release` and `id-token: write`, and that the crates.io setting names `release-plz.yml` and `release`. Fix it and rerun the failed job. If the version did get published, don't try to publish it again: crates.io versions can't be overwritten, only [yanked](https://doc.rust-lang.org/cargo/commands/cargo-yank.html). Release the fix as the next version.
 - **The tag was pushed but no "Release" workflow ran.** The tag was pushed with `GITHUB_TOKEN`; check `RELEASE_PLZ_TOKEN`. To run the release for an existing tag, delete the tag's GitHub Release if one exists, then push the tag again: `git push origin :refs/tags/v0.2.0 && git push origin v0.2.0`.

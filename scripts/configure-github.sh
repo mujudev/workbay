@@ -106,6 +106,9 @@ step "only selected actions, pinned to a commit" \
   api PUT actions/permissions \
   '{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}'
 
+# The list also needs the actions a composite action calls: release-plz/action runs
+# taiki-e/install-action, cargo-bins/cargo-binstall, and release-plz/git-config. It pins
+# them to commits, so pinning release-plz/action pins them too.
 step "allowed actions: GitHub's own and the ones the workflows use" \
   api PUT actions/permissions/selected-actions '{
     "github_owned_allowed": true,
@@ -115,7 +118,10 @@ step "allowed actions: GitHub's own and the ones the workflows use" \
       "EmbarkStudios/cargo-deny-action@*",
       "crate-ci/typos@*",
       "zizmorcore/zizmor-action@*",
-      "release-plz/action@*"
+      "release-plz/action@*",
+      "release-plz/git-config@*",
+      "taiki-e/install-action@*",
+      "cargo-bins/cargo-binstall@*"
     ]
   }'
 
