@@ -162,6 +162,25 @@ jobs:
     needs: [fmt, clippy, test, msrv, package, deny, typos, zizmor, shellcheck, commits]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      # needs.test.result doesn't always reflect every matrix leg: a macOS leg that never
+      # got a runner ended as cancelled while this job's needs check above passed. So also
+      # check each job's own conclusion.
+      - name: Check every job's conclusion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          failed="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest" \
+            --jq '.jobs[] | select(.name != "CI passed")
+              | select(.conclusion != "success" and .conclusion != "skipped")
+              | "\(.name): \(.conclusion)"')"
+          if [ -n "$failed" ]; then
+            printf 'These jobs did not pass:\n%s\n' "$failed"
+            exit 1
+          fi
