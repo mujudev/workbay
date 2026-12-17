@@ -22,6 +22,7 @@ Commands:
   config       Show or edit your workbay config
   template     List, inspect, or customize templates
   doctor       Check your setup and the current workspace for problems
+  skill        Print or install the Agent Skill that teaches coding agents to use wb
   completions  Print a shell completion script
   shell-init   Print shell integration, so wb can change your shell's directory
   help         Print the help of wb or of a command, or of every command with --all
@@ -467,6 +468,45 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+$ wb skill show --help
+Print the skill's SKILL.md
+
+Usage: wb skill show [OPTIONS]
+
+Options:
+  -C <DIR>    Run as if wb was started in DIR
+  -h, --help  Print help
+
+$ wb skill install --help
+Install the skill where coding agents look for skills, and print the paths.
+
+Writes <dir>/workbay/SKILL.md and references/commands.md for each target, replacing an earlier
+install. Run it again after upgrading wb; `wb doctor` says when it's out of date.
+
+Usage: wb skill install [OPTIONS]
+
+Options:
+  -C <DIR>
+          Run as if wb was started in DIR
+
+      --target <TARGET>
+          Install only for this target (repeatable; default: both)
+
+          Possible values:
+          - claude: .claude/skills, for Claude Code (or `$CLAUDE_CONFIG_DIR/skills`)
+          - agents: .agents/skills, shared by Codex, Cursor, GitHub Copilot, Gemini CLI, and others
+
+      --project
+          Install into the current directory's .claude/ and .agents/ instead of your home directory
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  wb skill install                  for every agent, in your home directory
+  wb skill install --target claude  only Claude Code (~/.claude/skills)
+  wb skill install --project        in the current directory, to commit with a repo
 
 $ wb completions --help
 Print a shell completion script

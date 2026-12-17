@@ -1,4 +1,5 @@
 //! The `--help` text of every command, as a snapshot. Review changes with `just snapshots`.
+//! The skill's command reference is the same text, and must match it.
 
 mod support;
 
@@ -31,6 +32,8 @@ const COMMANDS: &[&[&str]] = &[
     &["template", "new"],
     &["template", "eject"],
     &["doctor"],
+    &["skill", "show"],
+    &["skill", "install"],
     &["completions"],
     &["shell-init"],
     &["help"],
@@ -53,6 +56,25 @@ fn help_text() {
         all.push('\n');
     }
     insta::assert_snapshot!(all);
+}
+
+#[test]
+fn skill_reference_matches_help_all() {
+    let env = Env::new();
+    let output = env
+        .wb(&env.path())
+        .args(["help", "--all"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let reference = support::read(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("skills/workbay/references/commands.md"),
+    );
+    assert!(
+        String::from_utf8(output.stdout).unwrap() == reference,
+        "skills/workbay/references/commands.md is out of date: run `just skill-reference`"
+    );
 }
 
 #[test]

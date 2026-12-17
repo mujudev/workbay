@@ -86,6 +86,12 @@ Examples:
   wb template new mine                   inherit from default, override what you need
   wb template eject default --as mine    copy all of default to change everything";
 
+const SKILL_INSTALL_EXAMPLES: &str = "\
+Examples:
+  wb skill install                  for every agent, in your home directory
+  wb skill install --target claude  only Claude Code (~/.claude/skills)
+  wb skill install --project        in the current directory, to commit with a repo";
+
 const HELP_EXAMPLES: &str = "\
 Examples:
   wb help worktree new   the same as `wb worktree new --help`
@@ -180,6 +186,12 @@ pub enum Command {
     /// Each check prints ok, warn, or FAIL with what to do about it. Exits non-zero only
     /// for failures, which are problems that stop workbay from working.
     Doctor,
+    /// Print or install the Agent Skill that teaches coding agents to use wb.
+    ///
+    /// The skill is a SKILL.md file, in the open Agent Skills format, with the full command
+    /// reference next to it. It's built into wb, so it always describes this version.
+    #[command(subcommand)]
+    Skill(SkillCommand),
     /// Print a shell completion script.
     #[command(after_help = COMPLETIONS_EXAMPLES)]
     Completions(CompletionsArgs),
@@ -434,6 +446,39 @@ pub enum TemplateCommand {
         #[arg(long)]
         force: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SkillCommand {
+    /// Print the skill's SKILL.md.
+    Show,
+    /// Install the skill where coding agents look for skills, and print the paths.
+    ///
+    /// Writes <dir>/workbay/SKILL.md and references/commands.md for each target, replacing
+    /// an earlier install. Run it again after upgrading wb; `wb doctor` says when it's
+    /// out of date.
+    #[command(after_help = SKILL_INSTALL_EXAMPLES)]
+    Install(SkillInstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct SkillInstallArgs {
+    /// Install only for this target (repeatable; default: both).
+    #[arg(long, value_name = "TARGET")]
+    pub target: Vec<SkillTarget>,
+
+    /// Install into the current directory's .claude/ and .agents/ instead of your home
+    /// directory.
+    #[arg(long)]
+    pub project: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SkillTarget {
+    /// .claude/skills, for Claude Code (or `$CLAUDE_CONFIG_DIR/skills`).
+    Claude,
+    /// .agents/skills, shared by Codex, Cursor, GitHub Copilot, Gemini CLI, and others.
+    Agents,
 }
 
 #[derive(Debug, Args)]

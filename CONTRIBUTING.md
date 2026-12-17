@@ -62,6 +62,7 @@ src/
 ├── git.rs, github.rs  git and gh, run as programs
 └── ...
 templates/default/     the built-in template, embedded in the binary
+skills/workbay/        the Agent Skill, embedded too; its reference is `wb help --all`
 tests/                 integration tests that run the real binary
 docs/                  user documentation beyond the README
 examples/              AGENTS.md Tools snippets and an example plugin
@@ -73,7 +74,7 @@ scripts/               the commit-message check, and the GitHub settings script
 - Unit tests live next to the code (`#[cfg(test)] mod tests`).
 - Integration tests in `tests/` run `wb` in temporary directories with an isolated home, config, and git identity, against local bare repos (see `tests/support/mod.rs`). They never touch the network or your real config. Add one for every user-visible behavior.
 - For a bug, write the failing test first.
-- `tests/help.rs` snapshots every command's `--help`. After changing help text in `src/cli.rs`, run `just snapshots` (or `INSTA_UPDATE=always cargo test --test help`) and review the change to `tests/snapshots/` like any other diff.
+- `tests/help.rs` snapshots every command's `--help`. After changing help text in `src/cli.rs`, run `just snapshots` (or `INSTA_UPDATE=always cargo test --test help`) and review the change to `tests/snapshots/` like any other diff. Then run `just skill-reference`: the Agent Skill's `skills/workbay/references/commands.md` is the output of `wb help --all`, and a test fails when it's out of date.
 
 ## Commit messages
 

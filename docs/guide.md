@@ -108,6 +108,8 @@ Start your agent in the workspace root, so it reads `AGENTS.md`. With Claude Cod
 - `/catchup` reads the plans, `wb status`, and your tracker (if the Tools section names one), then briefs you and recommends a next step.
 - `/wrap` updates plans, notes, and tasks, offers to remove finished worktrees, commits the workspace changes, and pushes them if the workspace has a remote.
 
+Inside a workspace, `AGENTS.md` teaches agents `wb`. To teach them outside one too, for example to create a workspace when you ask for one, run `wb skill install`. It installs workbay's [Agent Skill](https://agentskills.io) in `~/.claude/skills/` for Claude Code and `~/.agents/skills/` for Codex, Cursor, GitHub Copilot, Gemini CLI, and others. Agents load a skill's short description at startup and read the rest only when a task matches it. Run it again after upgrading `wb`; `wb doctor` warns when the installed skill is out of date. `wb skill install --project` installs it in the current directory instead, to commit with a repo.
+
 ### Optional: the sandbox
 
 Claude Code can run the agent's shell commands in [its sandbox](https://code.claude.com/docs/en/sandboxing). It's off by default. The `claude-sandbox` layer turns it on:

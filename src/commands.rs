@@ -11,6 +11,7 @@ pub mod init;
 pub mod nav;
 pub mod plan;
 pub mod repo;
+pub mod skill;
 pub mod status;
 pub mod sync;
 pub mod templates;

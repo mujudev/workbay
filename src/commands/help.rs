@@ -1,5 +1,5 @@
 //! `wb help`: the help of wb or of one command, or with `--all`, every command's help as a
-//! single Markdown reference.
+//! single Markdown reference. The reference is also the skill's references/commands.md.
 
 use std::fmt::Write as _;
 

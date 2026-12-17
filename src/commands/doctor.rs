@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use crate::commands::external;
+use crate::commands::{external, skill};
 use crate::config::Config;
 use crate::state::State;
 use crate::template::Template;
@@ -89,9 +89,42 @@ fn tools(report: &mut Report) {
             "shell integration isn't active: add `eval \"$(wb shell-init zsh)\"` (or bash/fish) to your shell's rc file so wb can change directory",
         );
     }
+    agent_skill(report);
     let plugins = external::plugins();
     if !plugins.is_empty() {
         report.check(Check::Ok, format_args!("plugins: {}", plugins.join(", ")));
+    }
+}
+
+fn agent_skill(report: &mut Report) {
+    let installed = skill::installed();
+    if installed.is_empty() {
+        report.check(
+            Check::Ok,
+            "no agent skill installed (`wb skill install` teaches coding agents to use wb)",
+        );
+    }
+    for copy in installed {
+        if copy.current {
+            report.check(
+                Check::Ok,
+                format_args!(
+                    "agent skill for {} is current ({})",
+                    copy.target,
+                    copy.dir.display()
+                ),
+            );
+        } else {
+            report.check(
+                Check::Warn,
+                format_args!(
+                    "agent skill for {} ({}) doesn't match wb {}; run `wb skill install`",
+                    copy.target,
+                    copy.dir.display(),
+                    env!("CARGO_PKG_VERSION")
+                ),
+            );
+        }
     }
 }
 

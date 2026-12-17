@@ -1,0 +1,54 @@
+---
+name: workbay
+description: Manages multi-repo workspaces with the `wb` CLI, where each task gets its own git worktree and plans in notes/plans/ record which task owns which worktree. Use when the current directory or a parent has a workbay.toml, when the user mentions workbay or `wb`, or when work spans several repos or needs a new branch or worktree for a task, a checkout of a pull request, or an overview of changes, branches, and PRs across repos.
+---
+
+# workbay
+
+`wb` manages a workspace: a directory with the repos a project needs, one git worktree per task, and notes and plans that people and agents share. Inside a workspace, its AGENTS.md is the operating manual; follow it where it differs from this skill.
+
+## Layout
+
+```text
+workbay.toml              the repos the workspace uses, and why
+repos/<repo>/             main clones: read-only, kept on the default branch
+worktrees/<repo>/<slug>/  one worktree per task; all edits happen here
+notes/plans/              plans; a plan's `repos:` frontmatter claims its worktrees
+```
+
+Commands work from anywhere inside the workspace, or from elsewhere with `wb -C <dir> <command>`. Outside a workspace they fail with "not inside a workspace".
+
+## Working on a task
+
+1. `wb brief`: open plans, repos, worktrees, and problems. Offline, fast, and always exits 0.
+2. `wb status --json`: every clone and worktree, with `branch`, `changes`, `ahead`, `behind`, `pull_request`, and `plan`. Leave alone a worktree whose `plan` is another task's. `--offline` skips the PR lookups.
+3. `wb plan new "Short title"`: creates a plan from the template and prints its path. Fill it in.
+4. `wb worktree new <repo> <topic>`: creates the worktree and prints its path, so `cd "$(wb worktree new api fix-login)"` works. A new branch gets the user's prefix; an existing branch is checked out as is. `--pr <number>` checks out a pull request, `--base <ref>` sets the starting point, and `--install` runs the dependency install.
+5. Add the worktree to the plan's `repos:` list (`repo`, `branch`, `worktree`), so `wb status` and other agents know who owns it.
+6. When the branch is merged or pushed: `wb worktree rm <repo> <worktree>`.
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `wb repo add <url> --why "<reason>"` | Clone a repo into repos/ and record it in workbay.toml |
+| `wb repo ls --json`, `wb wt ls --json`, `wb plan ls --json` | List repos, worktrees, or open plans (`--all` for every plan) |
+| `wb sync [<repo>...]` | Clone missing repos, fetch the rest, and fast-forward clean main clones |
+| `wb cd <repo>[/<worktree>]` | Print the path of a clone, a worktree, or any workspace directory |
+| `wb init <name>` | Create a workspace in ./name |
+| `wb upgrade --dry-run`, then `wb upgrade` | Update the workspace from its template; fold in `.workbay/upgrade.diff` if it appears |
+| `wb doctor` | Check the setup; exits 1 if something is broken |
+
+## Rules
+
+- Read state with `--json`, not the tables. Results go to stdout, and notes and errors to stderr. `wb` exits 0 on success and 1 on failure.
+- Never edit files or switch branches in `repos/<repo>`: `wb sync` and new worktrees depend on it staying clean.
+- `wb worktree rm` and `wb repo rm` refuse when work would be lost. Pass `--force` only when the user says to.
+- `wb backup` pushes the workspace to GitHub, creating a repo the first time. Run it only when asked.
+- `wb sync`, `wb status` without `--offline`, `--pr`, and `wb backup` need the network and git or gh credentials. In a sandbox they can fail; say so instead of retrying.
+
+## Reference
+
+Every command and flag: `wb help --all`, which matches the installed version, or [references/commands.md](references/commands.md). One command: `wb help <command>`.
+
+If `wb` isn't installed: `brew install mujudev/tap/workbay`, or `cargo install workbay --locked`.

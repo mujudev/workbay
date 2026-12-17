@@ -56,6 +56,10 @@ check: fmt-check lint test package deny typos zizmor shellcheck
 snapshots:
     cargo insta review
 
+# Regenerate the skill's command reference after changing help text.
+skill-reference:
+    cargo run --quiet -- help --all > skills/workbay/references/commands.md
+
 # Install `wb` from this checkout into ~/.cargo/bin.
 install:
     cargo install --path . --locked
