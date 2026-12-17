@@ -50,7 +50,7 @@ wb repo add git@github.com:acme/invoices-web.git --why "shows the rounded totals
 
 Each repo is cloned into `repos/<name>/` and recorded in `workbay.toml` with its reason. That record is what lets `wb sync` rebuild the workspace elsewhere, and the reason tells agents why the repo matters. `wb repo ls` lists them.
 
-The clones in `repos/` stay on their default branch. Nobody edits them: they're the clean base that new worktrees start from.
+The clones in `repos/` stay on their default branch. Nobody commits, switches branches, or edits tracked files in them: they're the clean base that new worktrees start from. Untracked files like `.env` belong there, and new worktrees copy them (see `worktree.copy` in [configuration](configuration.md)).
 
 ## Work on a task
 

@@ -11,7 +11,7 @@ description: Manages multi-repo workspaces with the `wb` CLI, where each task ge
 
 ```text
 workbay.toml              the repos the workspace uses, and why
-repos/<repo>/             main clones: read-only, kept on the default branch
+repos/<repo>/             main clones, kept clean on the default branch
 worktrees/<repo>/<slug>/  one worktree per task; all edits happen here
 notes/plans/              plans; a plan's `repos:` frontmatter claims its worktrees
 ```
@@ -42,7 +42,7 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 ## Rules
 
 - Read state with `--json`, not the tables. Results go to stdout, and notes and errors to stderr. `wb` exits 0 on success and 1 on failure.
-- Never edit files or switch branches in `repos/<repo>`: `wb sync` and new worktrees depend on it staying clean.
+- Never commit, switch branches, or edit tracked files in `repos/<repo>`: `wb sync` and new worktrees depend on it staying clean. Untracked files like `.env` belong there, so new worktrees can copy them.
 - `wb worktree rm` and `wb repo rm` refuse when work would be lost. Pass `--force` only when the user says to.
 - `wb backup` pushes the workspace to GitHub, creating a repo the first time. Run it only when asked.
 - `wb sync`, `wb status` without `--offline`, `--pr`, and `wb backup` need the network and git or gh credentials. In a sandbox they can fail; say so instead of retrying.
