@@ -86,6 +86,11 @@ Examples:
   wb template new mine                   inherit from default, override what you need
   wb template eject default --as mine    copy all of default to change everything";
 
+const HELP_EXAMPLES: &str = "\
+Examples:
+  wb help worktree new   the same as `wb worktree new --help`
+  wb help --all          every command, for reading or handing to an agent";
+
 const COMPLETIONS_EXAMPLES: &str = "\
 Examples:
   source <(wb completions zsh)    in ~/.zshrc
@@ -104,6 +109,7 @@ Examples:
     name = "wb",
     version,
     max_term_width = 100,
+    disable_help_subcommand = true,
     after_help = AFTER_HELP
 )]
 pub struct Cli {
@@ -184,6 +190,9 @@ pub enum Command {
     /// `wb cd`, and `wb worktree rm` (when you're inside the worktree) use it.
     #[command(after_help = SHELL_INIT_EXAMPLES)]
     ShellInit(ShellInitArgs),
+    /// Print the help of wb or of a command, or of every command with --all.
+    #[command(after_help = HELP_EXAMPLES)]
+    Help(HelpArgs),
     #[command(external_subcommand)]
     External(Vec<OsString>),
 }
@@ -428,6 +437,16 @@ pub enum TemplateCommand {
 }
 
 #[derive(Debug, Args)]
+pub struct HelpArgs {
+    /// The command, such as `worktree new`.
+    pub command: Vec<String>,
+
+    /// Print the help of every command, as Markdown.
+    #[arg(long, conflicts_with = "command")]
+    pub all: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct CompletionsArgs {
     /// Shell to generate completions for.
     pub shell: clap_complete::Shell,
@@ -462,7 +481,7 @@ mod tests {
         fn check(command: &clap::Command, path: &str, missing: &mut Vec<String>) {
             for sub in command.get_subcommands() {
                 let sub_path = format!("{path} {}", sub.get_name());
-                if sub.get_about().is_none() && sub.get_name() != "help" {
+                if sub.get_about().is_none() {
                     missing.push(sub_path.clone());
                 }
                 for arg in sub.get_arguments() {

@@ -57,6 +57,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Doctor => return commands::doctor::run(),
         Command::Completions(args) => commands::completions::completions(args.shell),
         Command::ShellInit(args) => commands::completions::shell_init(args.shell),
+        Command::Help(args) => commands::help::run(args)?,
         Command::External(args) => return commands::external::run(args),
     }
     Ok(ExitCode::SUCCESS)

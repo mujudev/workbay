@@ -6,6 +6,7 @@ pub mod completions;
 pub mod configure;
 pub mod doctor;
 pub mod external;
+pub mod help;
 pub mod init;
 pub mod nav;
 pub mod plan;

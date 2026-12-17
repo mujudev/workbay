@@ -24,7 +24,7 @@ Commands:
   doctor       Check your setup and the current workspace for problems
   completions  Print a shell completion script
   shell-init   Print shell integration, so wb can change your shell's directory
-  help         Print this message or the help of the given subcommand(s)
+  help         Print the help of wb or of a command, or of every command with --all
 
 Options:
   -C <DIR>       Run as if wb was started in DIR
@@ -403,7 +403,6 @@ Commands:
   show   Show a template's layers, upgrade rules, and files
   new    Create a template that inherits from another, to override only what you need
   eject  Copy a template's files into your config directory to customize all of it
-  help   Print this message or the help of the given subcommand(s)
 
 Options:
   -C <DIR>    Run as if wb was started in DIR
@@ -512,3 +511,20 @@ Examples:
   eval "$(wb shell-init zsh)"     in ~/.zshrc
   eval "$(wb shell-init bash)"    in ~/.bashrc
   wb shell-init fish | source     in ~/.config/fish/config.fish
+
+$ wb help --help
+Print the help of wb or of a command, or of every command with --all
+
+Usage: wb help [OPTIONS] [COMMAND]...
+
+Arguments:
+  [COMMAND]...  The command, such as `worktree new`
+
+Options:
+      --all   Print the help of every command, as Markdown
+  -C <DIR>    Run as if wb was started in DIR
+  -h, --help  Print help
+
+Examples:
+  wb help worktree new   the same as `wb worktree new --help`
+  wb help --all          every command, for reading or handing to an agent

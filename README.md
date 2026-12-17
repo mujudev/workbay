@@ -102,6 +102,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
 | `wb config`, `wb template` | Show and edit your config; list, inspect, create, and eject templates. |
 | `wb doctor` | Check git, gh, PATH, shell integration, config, and the current workspace. |
+| `wb help [command]` | Help for a command. `--all` prints every command's help at once, for reading or handing to an agent. |
 | `wb <name>` | Run the plugin `wb-<name>` from your PATH. |
 
 `wb wt` is short for `wb worktree`. Every command takes `-C <dir>` to run as if started there. `wb <command> --help` shows its options and examples.

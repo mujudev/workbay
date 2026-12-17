@@ -33,6 +33,7 @@ const COMMANDS: &[&[&str]] = &[
     &["doctor"],
     &["completions"],
     &["shell-init"],
+    &["help"],
 ];
 
 #[test]
@@ -52,4 +53,31 @@ fn help_text() {
         all.push('\n');
     }
     insta::assert_snapshot!(all);
+}
+
+#[test]
+fn help_command_matches_help_flag() {
+    let env = Env::new();
+    let flag = env
+        .wb(&env.path())
+        .args(["worktree", "new", "--help"])
+        .output()
+        .unwrap();
+    let command = env
+        .wb(&env.path())
+        .args(["help", "wt", "new"])
+        .output()
+        .unwrap();
+    assert!(command.status.success());
+    assert_eq!(command.stdout, flag.stdout);
+}
+
+#[test]
+fn help_for_an_unknown_command_fails() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["help", "nope"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("there's no `wb nope` command"));
 }
