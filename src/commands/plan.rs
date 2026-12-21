@@ -1,19 +1,41 @@
-//! `wb plan`: create and list plans in `notes/plans/`.
+//! `wb plan`: create, list, show, and update plans in `notes/plans/`.
 
+use std::fmt::Write as _;
 use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::cli::PlanCommand;
+use crate::config::Config;
+use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
-use crate::{plans, ui};
+use crate::{git, hooks, plans, ui, workspace};
 
 pub fn run(command: &PlanCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
     match command {
         PlanCommand::New { title, task } => new(&workspace, title, task.as_deref()),
         PlanCommand::List { all, json } => list(&workspace, *all, *json),
+        PlanCommand::Show { plan, log, json } => show(&workspace, plan, *log, *json),
+        PlanCommand::Note {
+            plan,
+            message,
+            author,
+        } => note(&workspace, plan, message, author.as_deref()),
+        PlanCommand::Done {
+            plan,
+            abandoned,
+            note,
+            author,
+        } => done(
+            &workspace,
+            plan,
+            *abandoned,
+            note.as_deref(),
+            author.as_deref(),
+        ),
     }
 }
 
@@ -22,7 +44,7 @@ fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
     if slug.is_empty() {
         bail!("the plan title needs at least one letter or digit");
     }
-    let today = jiff::ZonedDateTime::now().date().to_string();
+    let today = plans::today();
     let dir = workspace.plans_dir();
     fs::create_dir_all(&dir)?;
     let file_name = format!("{today}-{slug}.md");
@@ -39,6 +61,147 @@ fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// The plan `query` names, among the workspace's plans.
+pub fn find(workspace: &Workspace, query: &str) -> Result<Plan> {
+    let all = plans::load_all(&workspace.plans_dir())?;
+    plans::resolve(&all, query).cloned()
+}
+
+/// Reads a plan, applies `change` to its text, and writes it back if it changed. Refuses
+/// to go through symlinks, and to write a plan whose frontmatter `change` broke.
+pub fn edit(
+    workspace: &Workspace,
+    plan: &Plan,
+    change: impl FnOnce(&str) -> Result<String>,
+) -> Result<()> {
+    let relative = format!("notes/plans/{}", plan.file_name);
+    workspace::reject_symlinks(&workspace.root, Path::new(&relative))?;
+    let path = workspace.root.join(&relative);
+    let text = fs::read_to_string(&path).with_context(|| format!("couldn't read {relative}"))?;
+    let updated = change(&text).with_context(|| format!("couldn't update {relative}"))?;
+    if updated == text {
+        return Ok(());
+    }
+    if plans::parse(plan.file_name.clone(), &text)
+        .problem
+        .is_none()
+        && let Some(problem) = plans::parse(plan.file_name.clone(), &updated).problem
+    {
+        bail!("updating {relative} would break its frontmatter ({problem}); nothing was written");
+    }
+    fs::write(&path, updated).with_context(|| format!("couldn't write {relative}"))
+}
+
+/// The author for a log entry: `--author` (or `WORKBAY_AUTHOR`), else git's `user.name`.
+fn author(workspace: &Workspace, given: Option<&str>) -> Option<String> {
+    given
+        .and_then(plans::clean_author)
+        .or_else(|| git::user_name(&workspace.root).and_then(|name| plans::clean_author(&name)))
+}
+
+fn note(workspace: &Workspace, query: &str, message: &str, given: Option<&str>) -> Result<()> {
+    if message.trim().is_empty() {
+        bail!("the log entry is empty; say what happened and what's next");
+    }
+    let plan = find(workspace, query)?;
+    let entry = LogEntry {
+        date: plans::today(),
+        author: author(workspace, given),
+        text: message.trim().to_owned(),
+    };
+    edit(workspace, &plan, |text| {
+        let text = plans::append_log(text, &entry);
+        plans::set_field(&text, "updated", &entry.date)
+    })?;
+    ui::note(format_args!("logged in notes/plans/{}", plan.file_name));
+    Ok(())
+}
+
+fn done(
+    workspace: &Workspace,
+    query: &str,
+    abandoned: bool,
+    message: Option<&str>,
+    given: Option<&str>,
+) -> Result<()> {
+    let plan = find(workspace, query)?;
+    let status = if abandoned { "abandoned" } else { "done" };
+    if plan.status() == status {
+        ui::note(format_args!(
+            "notes/plans/{} is already {status}",
+            plan.file_name
+        ));
+        return Ok(());
+    }
+    let default_message = if abandoned {
+        "Plan abandoned."
+    } else {
+        "Plan done."
+    };
+    let entry = LogEntry {
+        date: plans::today(),
+        author: author(workspace, given),
+        text: message
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(default_message)
+            .to_owned(),
+    };
+    let mut outcome_empty = false;
+    edit(workspace, &plan, |text| {
+        outcome_empty = outcome_is_empty(workspace, text);
+        let text = plans::set_field(text, "status", status)?;
+        let text = plans::set_field(&text, "updated", &entry.date)?;
+        Ok(plans::append_log(&text, &entry))
+    })?;
+    let relative = format!("notes/plans/{}", plan.file_name);
+    ui::note(format_args!("marked {relative} {status}"));
+    if outcome_empty {
+        ui::note(format_args!(
+            "fill in its {} section: what shipped, what changed from the plan, and follow-ups",
+            plans::OUTCOME_HEADING
+        ));
+    }
+    if plan
+        .meta
+        .repos
+        .iter()
+        .flatten()
+        .any(|r| r.worktree.is_some())
+    {
+        ui::note("`wb clean` removes its worktrees once their work is pushed");
+    }
+    let config = Config::load()?;
+    hooks::run(
+        "post_plan_done",
+        &config.hooks.post_plan_done,
+        &workspace.root,
+        &[
+            ("WORKBAY_ROOT", workspace.root.display().to_string()),
+            ("WORKBAY_NAME", workspace.name().to_owned()),
+            ("WORKBAY_PLAN", relative),
+            ("WORKBAY_PLAN_STATUS", status.to_owned()),
+        ],
+    );
+    Ok(())
+}
+
+/// Whether the plan's Outcome section is missing, empty, or still the template's text.
+fn outcome_is_empty(workspace: &Workspace, text: &str) -> bool {
+    let content = |text: &str| {
+        plans::section(text, plans::OUTCOME_HEADING)
+            .map(|lines| lines.join("\n").trim().to_owned())
+            .unwrap_or_default()
+    };
+    let outcome = content(text);
+    if outcome.is_empty() {
+        return true;
+    }
+    let template = fs::read_to_string(workspace.plans_dir().join(plans::TEMPLATE_FILE))
+        .unwrap_or_else(|_| plans::FALLBACK_TEMPLATE.to_owned());
+    outcome == content(&template)
+}
+
 #[derive(Serialize)]
 struct Listed<'a> {
     path: String,
@@ -50,7 +213,7 @@ struct Listed<'a> {
 
 fn list(workspace: &Workspace, all: bool, json: bool) -> Result<()> {
     let plans = plans::load_all(&workspace.plans_dir())?;
-    let shown: Vec<&plans::Plan> = plans.iter().filter(|plan| all || plan.is_open()).collect();
+    let shown: Vec<&Plan> = plans.iter().filter(|plan| all || plan.is_open()).collect();
     if json {
         let listed: Vec<Listed<'_>> = shown
             .iter()
@@ -92,5 +255,103 @@ fn list(workspace: &Workspace, all: bool, json: bool) -> Result<()> {
             ui::warn(format_args!("notes/plans/{}: {problem}", plan.file_name));
         }
     }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Shown<'a> {
+    path: String,
+    title: &'a str,
+    #[serde(flatten)]
+    meta: &'a plans::Meta,
+    open_steps: &'a [String],
+    log: &'a [LogEntry],
+    problem: Option<&'a str>,
+}
+
+fn show(workspace: &Workspace, query: &str, log: usize, json: bool) -> Result<()> {
+    let plan = find(workspace, query)?;
+    let path = format!("notes/plans/{}", plan.file_name);
+    if json {
+        let shown = Shown {
+            path,
+            title: &plan.title,
+            meta: &plan.meta,
+            open_steps: &plan.open_steps,
+            log: &plan.log,
+            problem: plan.problem.as_deref(),
+        };
+        println!("{}", serde_json::to_string_pretty(&shown)?);
+        return Ok(());
+    }
+    if let Some(problem) = &plan.problem {
+        ui::warn(format_args!("{path}: {problem}"));
+    }
+    let dash = |value: &Option<String>| {
+        value
+            .as_deref()
+            .filter(|v| !v.is_empty())
+            .unwrap_or("-")
+            .to_owned()
+    };
+    let mut out = format!("{path}\n# {}\n\n", plan.title);
+    let _ = writeln!(
+        out,
+        "status: {}   owner: {}   waiting on: {}   updated: {}",
+        plan.status(),
+        dash(&plan.meta.owner),
+        dash(&plan.meta.waiting_on),
+        dash(&plan.meta.updated),
+    );
+    if let Some(task) = plan.meta.task.as_deref().filter(|t| !t.is_empty()) {
+        let _ = writeln!(out, "task: {task}");
+    }
+    let worktrees: Vec<Vec<String>> = plan
+        .meta
+        .repos
+        .iter()
+        .flatten()
+        .filter(|entry| entry.repo.as_deref().is_some_and(|r| !r.starts_with('<')))
+        .map(|entry| {
+            vec![
+                dash(&entry.repo),
+                dash(&entry.branch),
+                dash(&entry.worktree),
+                dash(&entry.pr),
+            ]
+        })
+        .collect();
+    if !worktrees.is_empty() {
+        out.push('\n');
+        out.push_str(&ui::table(
+            &["REPO", "BRANCH", "WORKTREE", "PR"],
+            &worktrees,
+        ));
+    }
+    out.push_str("\nOpen steps:\n");
+    if plan.open_steps.is_empty() {
+        out.push_str("- none\n");
+    }
+    for step in &plan.open_steps {
+        let _ = writeln!(out, "- [ ] {step}");
+    }
+    let shown = plan.log.len().min(log);
+    let _ = writeln!(
+        out,
+        "\nProgress log (latest {shown} of {}):",
+        plan.log.len()
+    );
+    for entry in &plan.log[plan.log.len() - shown..] {
+        let mut lines = entry.text.lines();
+        let first = lines.next().unwrap_or_default();
+        let _ = match &entry.author {
+            Some(author) => writeln!(out, "- {} ({author}): {first}", entry.date),
+            None => writeln!(out, "- {}: {first}", entry.date),
+        };
+        for line in lines {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
+    anstream::print!("{out}");
     Ok(())
 }

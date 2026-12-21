@@ -140,8 +140,13 @@ fn add_pull_requests(workspace: &Workspace, rows: &mut [Row]) {
     let mut found: HashMap<(&str, &str), String> = HashMap::new();
     for ((repo, branches), answer) in queries.iter().zip(answers) {
         for (i, branch) in branches.iter().enumerate() {
-            let pr = answer.as_ref().map_or("?", |prs| prs[i].as_str());
-            found.insert((repo, branch), pr.to_owned());
+            let pr = match &answer {
+                None => "?".to_owned(),
+                Some(prs) => prs[i]
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), github::PullRequest::label),
+            };
+            found.insert((repo, branch), pr);
         }
     }
     for row in rows.iter_mut().filter(|row| wants_pr(row)) {

@@ -176,6 +176,47 @@ fn count(cmd: &mut Command) -> Result<usize> {
     })
 }
 
+/// The commit HEAD points at.
+pub fn head(dir: &Path) -> Result<String> {
+    process::output(git(dir).args(["rev-parse", "HEAD"]))
+}
+
+/// Whether the current branch has an upstream (it was pushed or tracks a remote branch).
+pub fn has_upstream(dir: &Path) -> bool {
+    process::succeeds(git(dir).args(["rev-parse", "--abbrev-ref", "@{upstream}"])).unwrap_or(false)
+}
+
+/// Whether `commit` is an ancestor of (or the same as) `of`. Both are revisions workbay
+/// builds itself, like `HEAD` and `origin/main`, never user input.
+pub fn is_ancestor(dir: &Path, commit: &str, of: &str) -> bool {
+    process::succeeds(git(dir).args(["merge-base", "--is-ancestor", commit, of])).unwrap_or(false)
+}
+
+/// The author dates (YYYY-MM-DD) of the commits in `range`, like `origin/main..HEAD`,
+/// newest first.
+pub fn commit_dates(dir: &Path, range: &str) -> Result<Vec<String>> {
+    let text =
+        process::output(git(dir).args(["log", "--format=%ad", "--date=short", range, "--"]))?;
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
+/// The commit `branch` pointed at when it was created, from its reflog (the oldest
+/// entry). `None` if the reflog is gone or empty.
+pub fn branch_start(dir: &Path, branch: &str) -> Option<String> {
+    let full = format!("refs/heads/{branch}");
+    let text =
+        process::output(git(dir).args(["reflog", "show", "--format=%H", &full, "--"])).ok()?;
+    text.lines().last().map(str::to_owned)
+}
+
+/// git's `user.name` as seen from `dir`, if it's set.
+pub fn user_name(dir: &Path) -> Option<String> {
+    process::output(git(dir).args(["config", "user.name"]))
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
 /// Whether a full ref name (like `refs/heads/main`) exists.
 pub fn ref_exists(dir: &Path, full_ref: &str) -> bool {
     process::succeeds(git(dir).args(["show-ref", "--verify", "--quiet", full_ref])).unwrap_or(false)

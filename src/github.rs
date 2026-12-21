@@ -1,5 +1,5 @@
-//! GitHub, through the `gh` CLI. Only pull request lookups, `wb worktree new --pr`, and
-//! `wb backup` need it; everything else works without gh.
+//! GitHub, through the `gh` CLI. Only pull request lookups (`wb status`, `wb clean`),
+//! `wb worktree new --pr`, and `wb backup` need it; everything else works without gh.
 //!
 //! `WORKBAY_GH` overrides the program to run (tests point it at a stub).
 
@@ -32,10 +32,38 @@ pub fn login() -> Result<String> {
     Ok(login.trim().to_owned())
 }
 
-/// The newest pull request for each of `branches` in the repo at `dir`, as "#12 OPEN", or
-/// "-" if there is none, in the same order. One API call for all of them: a call per branch
-/// made `wb status` wait on gh once per worktree. `None` if gh couldn't answer.
-pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<String>> {
+/// A branch's newest pull request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequest {
+    pub number: String,
+    /// OPEN, CLOSED, or MERGED.
+    pub state: String,
+    /// The commit the pull request's branch pointed at, when GitHub said.
+    pub head: Option<String>,
+}
+
+impl PullRequest {
+    /// "#12 OPEN", as `wb status` shows it.
+    pub fn label(&self) -> String {
+        format!("{} {}", self.number, self.state)
+    }
+
+    fn parse(answer: &str) -> Option<Self> {
+        let mut parts = answer.split_whitespace();
+        let number = parts.next().filter(|n| n.starts_with('#'))?;
+        let state = parts.next()?;
+        Some(Self {
+            number: number.to_owned(),
+            state: state.to_owned(),
+            head: parts.next().map(str::to_owned),
+        })
+    }
+}
+
+/// The newest pull request for each of `branches` in the repo at `dir`, `None` for a
+/// branch with none, in the same order. One API call for all of them: a call per branch
+/// made `wb status` wait on gh once per worktree. `None` overall if gh couldn't answer.
+pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<Option<PullRequest>>> {
     if branches.is_empty() {
         return Some(Vec::new());
     }
@@ -49,7 +77,7 @@ pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<String>> {
         let _ = write!(
             fields,
             " b{i}: pullRequests(headRefName: $b{i}, first: 1, \
-             orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ number state }} }}"
+             orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ number state headRefOid }} }}"
         );
         cmd.arg("-f").arg(format!("b{i}={branch}"));
     }
@@ -59,7 +87,7 @@ pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<String>> {
         ))
         .args([
             "--jq",
-            r##".data.repository | to_entries[] | "\(.key) \(.value.nodes[0] | if . == null then "-" else "#\(.number) \(.state)" end)""##,
+            r##".data.repository | to_entries[] | "\(.key) \(.value.nodes[0] | if . == null then "-" else "#\(.number) \(.state) \(.headRefOid)" end)""##,
         ]);
     let text = process::output(&mut cmd).ok()?;
     let mut answers: Vec<Option<String>> = vec![None; branches.len()];
@@ -73,7 +101,10 @@ pub fn pull_requests(dir: &Path, branches: &[String]) -> Option<Vec<String>> {
             *slot = Some(answer.to_owned());
         }
     }
-    answers.into_iter().collect()
+    answers
+        .into_iter()
+        .map(|answer| answer.map(|text| PullRequest::parse(&text)))
+        .collect()
 }
 
 pub fn checkout_pull_request(dir: &Path, number: u32) -> Result<()> {

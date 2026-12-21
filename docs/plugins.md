@@ -36,6 +36,7 @@ wb status --json --offline   # every clone and worktree, with branch, changes, a
 wb repo ls --json            # the repos in workbay.toml, and whether each is cloned
 wb worktree ls --json        # every worktree, with its branch and owning plan
 wb plan ls --all --json      # every plan, with its frontmatter
+wb plan show <plan> --json   # one plan: frontmatter, open steps, and its whole progress log
 ```
 
 `wb` prints data to stdout and messages to stderr, so a plugin can capture one without the other.

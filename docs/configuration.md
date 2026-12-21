@@ -32,6 +32,8 @@ install_commands = []       # checked before the built-in list
 [hooks]
 post_init = []              # shell commands run after `wb init`
 post_worktree = []          # shell commands run after `wb worktree new`
+post_plan_done = []         # shell commands run after `wb plan done`
+post_clean = []             # shell commands run after `wb clean` removes worktrees
 
 [backup]
 # owner = "your-org"        # unset means your GitHub login
@@ -101,17 +103,20 @@ Install commands run with `sh -c` in the new worktree.
 
 ## Hooks
 
-Hooks are shell commands that run after workbay creates something. Each runs with `sh -c`; a failing hook prints a warning and doesn't undo anything.
+Hooks are shell commands that run after workbay creates, finishes, or removes something. Each runs with `sh -c`; a failing hook prints a warning and doesn't undo anything.
 
 | Hook | Runs in | Environment |
 |---|---|---|
 | `post_init` | the new workspace, after `wb init` | `WORKBAY_ROOT`, `WORKBAY_NAME` |
 | `post_worktree` | the new worktree, after `wb worktree new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO`, `WORKBAY_BRANCH`, `WORKBAY_WORKTREE` |
+| `post_plan_done` | the workspace root, after `wb plan done` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_PLAN` (like `notes/plans/2026-01-02-fix.md`), `WORKBAY_PLAN_STATUS` (`done` or `abandoned`) |
+| `post_clean` | the workspace root, after `wb clean` removes at least one worktree | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REMOVED` (the removed worktrees' paths, one per line) |
 
 ```toml
 [hooks]
 post_init = ["code \"$WORKBAY_ROOT\""]
 post_worktree = ["direnv allow", "echo \"ready: $WORKBAY_BRANCH\""]
+post_plan_done = ["git add \"$WORKBAY_PLAN\" && git commit -m \"plan: $WORKBAY_PLAN_STATUS\" -- \"$WORKBAY_PLAN\""]
 ```
 
 Hooks come only from your own config. A workspace can't add any.
@@ -127,4 +132,5 @@ Hooks come only from your own config. A workspace can't add any.
 | `WORKBAY_CONFIG` | Use this config file instead. Your templates are then in `templates/` next to it. |
 | `XDG_CONFIG_HOME` | The config directory's parent, if it's an absolute path. |
 | `WORKBAY_BRANCH_PREFIX` | The branch prefix, over everything else. |
+| `WORKBAY_AUTHOR` | The author `wb plan note` and `wb plan done` write in log entries when there's no `--author` (default: git's `user.name`). The Claude Code layer sets it to `claude`. |
 | `VISUAL`, `EDITOR` | The editor `wb config edit` opens (default: `vi`). |

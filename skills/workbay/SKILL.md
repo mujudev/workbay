@@ -23,9 +23,11 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 1. `wb brief`: open plans, repos, worktrees, and problems. Offline, fast, and always exits 0.
 2. `wb status --json`: every clone and worktree, with `branch`, `changes`, `ahead`, `behind`, `pull_request`, and `plan`. Leave alone a worktree whose `plan` is another task's. `--offline` skips the PR lookups.
 3. `wb plan new "Short title"`: creates a plan from the template and prints its path. Fill it in.
-4. `wb worktree new <repo> <topic>`: creates the worktree and prints its path, so `cd "$(wb worktree new api fix-login)"` works. A new branch gets the user's prefix; an existing branch is checked out as is. `--pr <number>` checks out a pull request, `--base <ref>` sets the starting point, and `--install` runs the dependency install.
-5. Add the worktree to the plan's `repos:` list (`repo`, `branch`, `worktree`), so `wb status` and other agents know who owns it.
-6. When the branch is merged or pushed: `wb worktree rm <repo> <worktree>`.
+4. `wb worktree new <repo> <topic> --plan <plan>`: creates the worktree, prints its path (so `cd "$(wb worktree new api fix-login --plan fix-login)"` works), and records it in the plan's `repos:`, so `wb status` and other agents know who owns it. A new branch gets the user's prefix; an existing branch is checked out as is. `--pr <number>` checks out a pull request, `--base <ref>` sets the starting point, and `--install` runs the dependency install.
+5. `wb plan note <plan> "<what happened; what's next>"` whenever you commit, stop, or change course. Pass `--author <your name>` unless `WORKBAY_AUTHOR` is set. `wb plan show <plan>` prints the plan's state and latest entries.
+6. When the work is finished: `wb plan done <plan>` (or `--abandoned`), then fill in the plan's Outcome section. `wb clean` removes worktrees whose plan is done or whose branch is merged, and keeps any with work that would be lost.
+
+A plan argument is its file name or the slug after the date (`fix-login`).
 
 ## Other commands
 
@@ -33,6 +35,8 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 |---|---|
 | `wb repo add <url> --why "<reason>"` | Clone a repo into repos/ and record it in workbay.toml |
 | `wb repo ls --json`, `wb wt ls --json`, `wb plan ls --json` | List repos, worktrees, or open plans (`--all` for every plan) |
+| `wb plan show <plan> --json` | A plan's frontmatter, open steps, and whole progress log |
+| `wb worktree rm <repo> <worktree>` | Remove one worktree; refuses when work would be lost |
 | `wb sync [<repo>...]` | Clone missing repos, fetch the rest, and fast-forward clean main clones |
 | `wb cd <repo>[/<worktree>]` | Print the path of a clone, a worktree, or any workspace directory |
 | `wb init <name>` | Create a workspace in ./name |

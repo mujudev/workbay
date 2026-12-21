@@ -5,8 +5,8 @@
 ```console
 $ wb init billing-fix
 $ wb repo add git@github.com:acme/billing-api.git --why "the service we're fixing"
-$ wb worktree new billing-api fix-rounding
 $ wb plan new "Fix rounding in invoices"
+$ wb worktree new billing-api fix-rounding --plan fix-rounding
 $ wb status
 REPO         BRANCH            PATH                                CHANGES  BEHIND/AHEAD  PR            PLAN
 billing-api  main              repos/billing-api                   0        -0 +0         (main clone)  -
@@ -62,8 +62,9 @@ Run `wb doctor` to check the setup.
 wb init my-project              # create ./my-project from the default template
 cd my-project                   # automatic with shell integration
 wb repo add <git-url> --why "what we need it for"
-wb worktree new <repo> <topic>  # a worktree on a new branch <prefix>/<topic>
 wb plan new "What I'm doing"    # notes/plans/YYYY-MM-DD-what-im-doing.md
+wb worktree new <repo> <topic> --plan what-im-doing
+                                # a worktree on a new branch <prefix>/<topic>, in the plan
 ```
 
 Then start your agent in the workspace. With Claude Code: `claude --agent engineer`. Fill in the Tools section of `AGENTS.md` so agents know how to reach your tracker, notes, and wiki.
@@ -103,9 +104,12 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why`. |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
-| `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--pr <n>`, `--base <ref>`, `--install`. |
+| `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
 | `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |
 | `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans (`--all`, `--json`). |
+| `wb plan note <plan> "<text>"`, `wb plan show <plan>` | Log progress in a plan, with a date and author; show its status, worktrees, open steps, and latest entries (`--json`). |
+| `wb plan done <plan>` | Mark a plan done (`--abandoned`), log it, and run your hooks. |
+| `wb clean` | Remove worktrees whose plan is done or whose branch is merged, keeping any with work that would be lost. `--dry-run`, `--offline`. |
 | `wb backup` | Push the workspace; the first time, create a private GitHub repo for it. |
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
 | `wb config`, `wb template` | Show and edit your config; list, inspect, create, and eject templates. |
@@ -118,7 +122,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 
 ## Configuration
 
-Everything works without a config file. `wb config init` writes `~/.config/workbay/config.toml` with every setting commented out at its default, and `wb config edit` opens it. You can set your branch prefix, which files new worktrees copy from the main clone, how dependencies get installed, hooks that run after `wb init` and `wb worktree new`, and where `wb backup` creates repos. See [docs/configuration.md](docs/configuration.md).
+Everything works without a config file. `wb config init` writes `~/.config/workbay/config.toml` with every setting commented out at its default, and `wb config edit` opens it. You can set your branch prefix, which files new worktrees copy from the main clone, how dependencies get installed, hooks that run after `wb init`, `wb worktree new`, `wb plan done`, and `wb clean`, and where `wb backup` creates repos. See [docs/configuration.md](docs/configuration.md).
 
 ## Templates and upgrades
 

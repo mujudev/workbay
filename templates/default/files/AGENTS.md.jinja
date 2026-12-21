@@ -70,23 +70,23 @@ Shell commands run in Claude Code's sandbox, which can't read credentials (`~/.s
 Several agents may be working in this workspace at once. Worktrees keep them apart.
 
 - **Check first.** Run `wb status` before starting repo work. Don't touch a worktree that another plan owns (the PLAN column).
-- **One task, one worktree.** Create one with `wb worktree new <repo> <topic>`.{% if branch_prefix %} New branches get the prefix `{{ branch_prefix }}/` (`{{ branch_prefix }}/<topic>`).{% endif %} For someone else's PR, use `wb worktree new <repo> --pr <number>` (works for forks too). An existing branch name is checked out as is.
-- **Record it.** Add the repo, branch, and worktree path to the `repos:` block of your plan. That's how `wb status` and other agents know who owns what.
+- **One task, one worktree.** Create one with `wb worktree new <repo> <topic> --plan <plan>`.{% if branch_prefix %} New branches get the prefix `{{ branch_prefix }}/` (`{{ branch_prefix }}/<topic>`).{% endif %} For someone else's PR, use `wb worktree new <repo> --pr <number>` (works for forks too). An existing branch name is checked out as is.
+- **Record it.** `--plan` adds the repo, branch, and worktree path to the `repos:` block of your plan; without it, add them by hand. That's how `wb status` and other agents know who owns what.
 - **Never commit, switch branches, or edit tracked files in `repos/<repo>`.** It stays clean on the default branch so `wb sync` can keep it current and new worktrees start from a fresh base. Untracked files like `.env` belong there: new worktrees copy them.
 - **Dependencies are per worktree.** `wb worktree new` copies gitignored `.env` files from the main clone and prints the install command (or runs it with `--install`).
 - **One set of local services per repo.** Only one worktree of a repo runs dev servers, local databases, or Docker Compose at a time, since they share ports and container names. Stop them before handing off.
 - **New repos** go through `wb repo add <url> --why "reason"` so `workbay.toml` stays complete.
-- **Cleaning up.** `wb worktree rm <repo> <slug>` removes a worktree. It refuses if there are uncommitted changes or commits not on a remote. Don't pass `--force` without the user's yes.
+- **Cleaning up.** `wb clean` removes every worktree whose plan is done or whose branch is merged (`--dry-run` shows which first); `wb worktree rm <repo> <slug>` removes one. Both refuse if there are uncommitted changes or commits not on a remote. Don't pass `--force` to `wb worktree rm` without the user's yes.
 
 ## Plans
 
 - **Start from the template.** Run `wb plan new "Short title"`, which copies `notes/plans/TEMPLATE.md` to `notes/plans/YYYY-MM-DD-short-title.md`, then fill it in.
 - **One plan per task.** If the project uses a task tracker (see Tools), the task tracks that the work exists and its status; the plan holds the steps. Put the task's link in `task:`, and keep the task's status in step with the plan's `status`.
 - **Only the main session updates the task tracker.** Subagents report status changes back instead of updating tasks themselves.
-- **Keep it current as you go**, not at the end: `status`, `updated`, the step checklist, and the `repos:` block (add the PR URL once it's open).
-- **Log progress.** Append a dated entry to the Progress log whenever you stop, hit something surprising, or change course. Write it so another agent could pick up the work cold.
+- **Keep it current as you go**, not at the end: `status`, `owner`, `waiting_on` (you, review, ci, or another plan; empty when nothing), the step checklist, and the `repos:` block (add the PR URL once it's open). `wb plan show <plan>` prints where a plan stands.
+- **Log progress** with `wb plan note <plan> "<what happened; what's next>"` whenever you commit, stop, hit something surprising, or change course. It appends a dated entry with your name to the Progress log and sets `updated`.{% if "claude" in layers %} Claude Code sessions are named `claude` through `WORKBAY_AUTHOR` in `.claude/settings.json`; other agents{% else %} Agents{% endif %} pass `--author <name>` (like `codex`) unless `WORKBAY_AUTHOR` is set. Write it so another agent could pick up the work cold.
 - **Copy durable decisions** into `notes/decisions.md` with a link back to the plan.
-- **Finished plans stay put.** Set `status: done` (or `abandoned`) and fill in Outcome. Don't move or rename them: other notes and tasks link to these paths.
+- **Finished plans stay put.** Run `wb plan done <plan>` (or `--abandoned`) and fill in Outcome. Don't move or rename them: other notes and tasks link to these paths.
 
 ## Testing
 

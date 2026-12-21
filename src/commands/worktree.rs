@@ -9,6 +9,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::Serialize;
 
 use crate::cli::{WorktreeCommand, WorktreeNewArgs};
+use crate::commands::plan;
 use crate::config::{Config, InstallMode};
 use crate::git::Checkout;
 use crate::state::State;
@@ -31,6 +32,12 @@ pub fn run(command: &WorktreeCommand) -> Result<()> {
 fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     let config = Config::load()?;
     let main = workspace.require_clone(&args.repo)?;
+    // Find the plan before creating anything, so a typo fails early.
+    let owning_plan = args
+        .plan
+        .as_deref()
+        .map(|query| find_plan(workspace, query))
+        .transpose()?;
     // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
     // beats no worktree.
     let fetched = git::fetch(&main);
@@ -115,13 +122,66 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
             ("WORKBAY_WORKTREE", path.display().to_string()),
         ],
     );
-    ui::note(format_args!(
-        "record this in your plan: repo={} branch={branch} worktree={relative}",
-        args.repo
-    ));
+    match &owning_plan {
+        Some(found) => record_in_plan(workspace, found, &args.repo, &branch, &relative),
+        None => ui::note(format_args!(
+            "record this in your plan: repo={} branch={branch} worktree={relative} \
+             (or pass --plan <plan> next time)",
+            args.repo
+        )),
+    }
     println!("{}", path.display());
     shell::request_cd(&path)?;
     Ok(())
+}
+
+fn find_plan(workspace: &Workspace, query: &str) -> Result<plans::Plan> {
+    let found = plan::find(workspace, query)?;
+    if !found.is_open() {
+        ui::warn(format_args!(
+            "notes/plans/{} is {}; recording the worktree anyway",
+            found.file_name,
+            found.status()
+        ));
+    }
+    Ok(found)
+}
+
+/// Adds the worktree to the plan's `repos:` block and sets `updated`. A failure leaves
+/// the worktree in place and says what to record by hand.
+fn record_in_plan(
+    workspace: &Workspace,
+    found: &plans::Plan,
+    repo: &str,
+    branch: &str,
+    relative: &str,
+) {
+    let mut added = false;
+    let result = plan::edit(workspace, found, |text| {
+        let Some(text) = plans::add_repo(text, repo, branch, relative)? else {
+            return Ok(text.to_owned());
+        };
+        added = true;
+        plans::set_field(&text, "updated", &plans::today())
+    });
+    let name = &found.file_name;
+    match result {
+        Ok(()) if added => {
+            ui::note(format_args!("recorded it in notes/plans/{name}"));
+            ui::note(format_args!(
+                "log progress with `wb plan note {} \"<what happened, what's next>\"`",
+                name.trim_end_matches(".md")
+            ));
+        }
+        Ok(()) => ui::note(format_args!("notes/plans/{name} already records it")),
+        Err(err) => {
+            ui::warn(format_args!("{err:#}"));
+            ui::note(format_args!(
+                "add it to the `repos:` block of notes/plans/{name} by hand: \
+                 repo={repo} branch={branch} worktree={relative}"
+            ));
+        }
+    }
 }
 
 /// The branch to check out and the worktree directory name. Existing branches are used
@@ -299,28 +359,58 @@ fn remove(workspace: &Workspace, repo: &str, target: &str, force: bool) -> Resul
     if same_path(&path, &main) {
         bail!("refusing to remove the main clone of {repo}");
     }
+    let safety = if force {
+        Safety::Force
+    } else {
+        Safety::KeepWork
+    };
+    remove_checked(workspace, repo, &main, &path, safety)
+}
 
-    let branch = git::current_branch(&path)?;
+/// What `remove_checked` may throw away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Safety {
+    /// Refuse with uncommitted changes or commits on no remote.
+    KeepWork,
+    /// Refuse with uncommitted changes only: the commits are known to be merged (a
+    /// squash-merged pull request whose head is this worktree's HEAD).
+    KeepChanges,
+    /// Remove regardless.
+    Force,
+}
+
+/// Removes the worktree at `path` (not a main clone), refusing as `safety` says, then
+/// deletes its branch if git considers it merged.
+pub fn remove_checked(
+    workspace: &Workspace,
+    repo: &str,
+    main: &Path,
+    path: &Path,
+    safety: Safety,
+) -> Result<()> {
+    let branch = git::current_branch(path)?;
     let label = branch
         .clone()
         .unwrap_or_else(|| "the detached worktree".to_owned());
-    if !force {
-        let changes = git::change_count(&path, git::Untracked::Include)?;
+    if safety != Safety::Force {
+        let changes = git::change_count(path, git::Untracked::Include)?;
         if changes > 0 {
             bail!("{label} has {changes} uncommitted change(s); commit them or pass --force");
         }
-        let unpushed = git::unpushed_commits(&path)?;
+    }
+    if safety == Safety::KeepWork {
+        let unpushed = git::unpushed_commits(path)?;
         if unpushed > 0 {
             bail!("{label} has {unpushed} commit(s) not on any remote; push them or pass --force");
         }
     }
 
-    let relative = workspace.relative(&path);
-    let shell_inside = env::current_dir().is_ok_and(|cwd| is_within(&cwd, &path));
+    let relative = workspace.relative(path);
+    let shell_inside = env::current_dir().is_ok_and(|cwd| is_within(&cwd, path));
     git::remove_worktree(
-        &main,
-        &path,
-        if force {
+        main,
+        path,
+        if safety == Safety::Force {
             git::Force::Yes
         } else {
             git::Force::No
@@ -329,7 +419,7 @@ fn remove(workspace: &Workspace, repo: &str, target: &str, force: bool) -> Resul
     ui::note(format_args!("removed worktree {relative}"));
     if let Some(branch) = &branch {
         // A safe delete keeps branches git doesn't consider merged (e.g. squash merges).
-        if git::delete_branch_if_merged(&main, branch) {
+        if git::delete_branch_if_merged(main, branch) {
             ui::note(format_args!("deleted merged local branch {branch}"));
         } else {
             ui::note(format_args!(

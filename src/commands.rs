@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod brief;
+pub mod clean;
 pub mod completions;
 pub mod configure;
 pub mod doctor;

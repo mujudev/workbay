@@ -63,11 +63,15 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # ]
 
 [hooks]
-# Shell commands run after `wb init` (in the new workspace) and after `wb worktree new` (in
-# the new worktree). They get WORKBAY_ROOT, WORKBAY_NAME, and for worktrees
-# WORKBAY_REPO, WORKBAY_BRANCH, and WORKBAY_WORKTREE.
+# Shell commands run after `wb init` (in the new workspace), `wb worktree new` (in the new
+# worktree), `wb plan done`, and `wb clean` (both in the workspace root). They all get
+# WORKBAY_ROOT and WORKBAY_NAME; worktree hooks also get WORKBAY_REPO, WORKBAY_BRANCH,
+# and WORKBAY_WORKTREE; plan hooks WORKBAY_PLAN and WORKBAY_PLAN_STATUS; clean hooks
+# WORKBAY_REMOVED (the removed worktrees, one per line).
 # post_init = []
 # post_worktree = ["direnv allow"]
+# post_plan_done = []
+# post_clean = []
 
 [backup]
 # Where `wb backup` creates the workspace's GitHub repo. Unset owner means your login.
@@ -144,9 +148,15 @@ pub struct InstallRule {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field names are the config keys"
+)]
 pub struct HooksConfig {
     pub post_init: Vec<String>,
     pub post_worktree: Vec<String>,
+    pub post_plan_done: Vec<String>,
+    pub post_clean: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

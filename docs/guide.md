@@ -58,10 +58,10 @@ A task gets a plan and a worktree.
 
 ```sh
 wb plan new "Fix rounding in invoices"
-wb worktree new billing-api fix-rounding
+wb worktree new billing-api fix-rounding --plan fix-rounding
 ```
 
-The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Its frontmatter has a `repos:` block. Record each worktree the task uses there:
+The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name or the slug after the date (`fix-rounding`). Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it:
 
 ```yaml
 repos:
@@ -72,6 +72,15 @@ repos:
 ```
 
 The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
+
+As the work goes, log it:
+
+```sh
+wb plan note fix-rounding "Rounding fixed for EUR; next: the other currencies"
+wb plan show fix-rounding    # status, worktrees, open steps, latest log entries
+```
+
+`wb plan note` appends a dated entry to the plan's progress log, with an author: `--author`, else `WORKBAY_AUTHOR`, else git's `user.name`. Agents pass their own name; the Claude Code layer sets `WORKBAY_AUTHOR=claude`. It also sets the plan's `updated` date. The frontmatter's `owner` and `waiting_on` (you, review, ci, or another plan) say who drives the plan and what it's waiting for.
 
 Other ways to start a worktree:
 
@@ -144,15 +153,19 @@ wb sync
 
 ## Clean up
 
-When a pull request is merged:
+When the task is finished:
 
 ```sh
-wb worktree rm billing-api fix-rounding
+wb plan done fix-rounding    # or --abandoned; --note "Shipped in #42" for the log entry
+wb clean --dry-run           # which worktrees are finished, and why
+wb clean
 ```
 
-This removes the worktree. It refuses if the worktree has uncommitted changes or commits that aren't on any remote; `--force` overrides that. Afterwards it deletes the local branch if git considers it merged, and keeps it otherwise (squash merges, for example), telling you how to delete it.
+`wb plan done` sets the plan's `status`, logs it, and reminds you to fill in its Outcome section. Plans stay where they are, so links to them keep working.
 
-Set the plan's `status` to `done` and fill in its Outcome section. Plans stay where they are, so links to them keep working.
+`wb clean` removes every worktree whose work is finished: its plan is done or abandoned, its pull request is merged (it asks GitHub through `gh`, unless `--offline`), or its pushed branch is already in the default branch. To remove one worktree, use `wb worktree rm billing-api fix-rounding`.
+
+Both refuse if the worktree has uncommitted changes or commits that aren't on any remote; `wb worktree rm --force` overrides that. The one exception is a squash-merged pull request: its commits aren't on any remote anymore, so `wb clean` removes the worktree only when the pull request's head is exactly the worktree's HEAD. Afterwards the local branch is deleted if git considers it merged, and kept otherwise (squash merges, for example), with a note on how to delete it.
 
 `wb repo rm <name>` removes a repo the workspace no longer needs. It runs the same checks on the main clone, and refuses while the repo still has worktrees.
 

@@ -55,7 +55,9 @@ Examples:
   wb worktree new api fix-login           a new branch <prefix>/fix-login
   wb worktree new api feature/search      an existing branch, checked out as is
   wb worktree new api --pr 123            pull request #123
-  wb worktree new api spike --base v2.0   a new branch starting at v2.0";
+  wb worktree new api spike --base v2.0   a new branch starting at v2.0
+  wb worktree new api fix-login --plan fix-login
+                                          and record it in that plan's `repos:`";
 
 const WORKTREE_RM_EXAMPLES: &str = "\
 Examples:
@@ -66,6 +68,30 @@ const PLAN_NEW_EXAMPLES: &str = "\
 Examples:
   wb plan new \"Fix rounding in invoices\"
   wb plan new \"Fix rounding\" --task https://tracker.example.com/ENG-42";
+
+const PLAN_NOTE_EXAMPLES: &str = "\
+Examples:
+  wb plan note fix-login \"Parser handles empty input; next: wire it into the API\"
+  wb plan note fix-login \"Blocked on the schema review\" --author claude
+
+The author comes from --author, then WORKBAY_AUTHOR, then git's user.name.";
+
+const PLAN_SHOW_EXAMPLES: &str = "\
+Examples:
+  wb plan show fix-login            status, worktrees, open steps, latest log entries
+  wb plan show fix-login --json     everything, for scripts and agents";
+
+const PLAN_DONE_EXAMPLES: &str = "\
+Examples:
+  wb plan done fix-login
+  wb plan done fix-login --note \"Shipped in #42\"
+  wb plan done spike --abandoned --note \"Approach didn't scale\"";
+
+const CLEAN_EXAMPLES: &str = "\
+Examples:
+  wb clean --dry-run   see what would be removed, and why
+  wb clean             remove them
+  wb clean --offline   don't ask GitHub which pull requests are merged";
 
 const BACKUP_EXAMPLES: &str = "\
 Examples:
@@ -160,9 +186,18 @@ pub enum Command {
     /// Create, list, or remove worktrees (one per task).
     #[command(subcommand, visible_alias = "wt")]
     Worktree(WorktreeCommand),
-    /// Create or list plans in notes/plans/.
+    /// Create, list, show, and update plans in notes/plans/.
     #[command(subcommand)]
     Plan(PlanCommand),
+    /// Remove worktrees whose work is finished: branch merged, or plan done.
+    ///
+    /// A worktree is finished when its owning plan is done or abandoned, its pull request
+    /// is merged (asked of GitHub through gh, unless --offline), or its pushed branch is
+    /// already in the default branch. Removal refuses, as `wb worktree rm` does, when work
+    /// would be lost; a squash-merged branch counts as pushed when its pull request's head
+    /// is the worktree's HEAD.
+    #[command(after_help = CLEAN_EXAMPLES)]
+    Clean(CleanArgs),
     /// Push the workspace to its remote, creating a private GitHub repo the first time.
     ///
     /// With no `origin` remote, it creates a GitHub repo with gh (private unless your
@@ -360,6 +395,11 @@ pub struct WorktreeNewArgs {
     /// Don't run or suggest the install command.
     #[arg(long)]
     pub no_install: bool,
+
+    /// Record the worktree in this plan's `repos:` block (a file name or the slug after the
+    /// date).
+    #[arg(long, value_name = "PLAN")]
+    pub plan: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -383,6 +423,58 @@ pub enum PlanCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show a plan: status, worktrees, open steps, and the latest progress log entries.
+    #[command(after_help = PLAN_SHOW_EXAMPLES)]
+    Show {
+        /// The plan: a file name, or the slug after the date.
+        plan: String,
+        /// How many log entries to show.
+        #[arg(long, value_name = "N", default_value_t = 5)]
+        log: usize,
+        /// Print JSON (frontmatter, open steps, and the whole log) instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Append an entry to a plan's progress log, and set its `updated` date.
+    #[command(after_help = PLAN_NOTE_EXAMPLES)]
+    Note {
+        /// The plan: a file name, or the slug after the date.
+        plan: String,
+        /// What happened, and what's next.
+        message: String,
+        /// Who's writing: a person, or the agent's name.
+        #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
+        author: Option<String>,
+    },
+    /// Mark a plan done (or abandoned), log it, and set its `updated` date.
+    ///
+    /// Runs your `post_plan_done` hooks afterwards. Fill in the plan's Outcome section, and
+    /// remove its finished worktrees with `wb clean`.
+    #[command(after_help = PLAN_DONE_EXAMPLES)]
+    Done {
+        /// The plan: a file name, or the slug after the date.
+        plan: String,
+        /// Mark it abandoned instead of done.
+        #[arg(long)]
+        abandoned: bool,
+        /// The log entry to add (default: "Plan done." or "Plan abandoned.").
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+        /// Who's writing: a person, or the agent's name.
+        #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
+        author: Option<String>,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct CleanArgs {
+    /// List what would be removed, and why, without removing anything.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Don't ask GitHub which pull requests are merged (no network).
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Debug, Args)]
