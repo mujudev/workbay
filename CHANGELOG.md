@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/mujudev/workbay/compare/v0.2.1...v0.2.2)
+
+Released on 2026-12-22.
+
+### Added
+
+- session procedures in AGENTS.md, and a wb brief for the worktree's plan
+- steer agents to wb for clones and worktrees, and suggest the skill and doctor
+- write template worktree files into each new worktree
+
+### Fixed
+
+- one ownership rule for every command, safe brief commands, and /wrap without the procedure
+
 ## [0.2.1](https://github.com/mujudev/workbay/compare/v0.2.0...v0.2.1)
 
 Released on 2026-12-22.
