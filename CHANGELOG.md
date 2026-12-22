@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/mujudev/workbay/compare/v0.2.2...v0.3.0)
+
+Released on 2026-12-22.
+
+### Added
+
+- agent reminders to log commits, through wb plan check --hook
+- drift detection, wb plan check, and doctor checks for logs and worktree files
+- [**breaking**] plan states, wb status --by-plan, and a schema version in all JSON output
+
+### Fixed
+
+- count same-day commits as unlogged, remember every reminder, and no false missing worktrees
+
 ## [0.2.2](https://github.com/mujudev/workbay/compare/v0.2.1...v0.2.2)
 
 Released on 2026-12-22.
