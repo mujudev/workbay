@@ -590,3 +590,63 @@ fn status_looks_up_pull_requests_once_per_repo() {
         .count();
     assert_eq!(queries, 1, "one pull request query for the repo");
 }
+
+#[test]
+fn repo_list_shows_each_repo_and_whether_it_is_cloned() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "list"])
+        .assert()
+        .success()
+        .stderr(contains("no repos yet"));
+
+    let upstream = env.upstream("app");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            upstream.to_str().unwrap(),
+            "--why",
+            "the product",
+        ])
+        .assert()
+        .success();
+    let stdout = env.stdout(&root, &["repo", "ls"]);
+    let row = stdout
+        .lines()
+        .find(|line| line.starts_with("app "))
+        .unwrap();
+    assert_eq!(
+        row.split_whitespace().collect::<Vec<_>>(),
+        ["app", "main", "yes", "the", "product"],
+        "{stdout}"
+    );
+
+    fs::remove_dir_all(root.join("repos/app")).unwrap();
+    assert_eq!(
+        env.json(&root, &["repo", "ls", "--json"]),
+        serde_json::json!([{
+            "name": "app",
+            "url": upstream.display().to_string(),
+            "default_branch": "main",
+            "why": "the product",
+            "cloned": false
+        }])
+    );
+}
+
+#[test]
+fn root_prints_the_workspace_root_from_anywhere_inside() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    assert_eq!(
+        env.stdout(&root.join("notes/plans"), &["root"]),
+        format!("{}\n", root.display())
+    );
+    env.wb(&env.path())
+        .arg("root")
+        .assert()
+        .failure()
+        .stderr(contains("wb init <name>"));
+}

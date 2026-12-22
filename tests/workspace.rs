@@ -4,6 +4,7 @@ mod support;
 
 use std::fs;
 
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use support::{Env, read};
 
@@ -428,4 +429,176 @@ fn the_claude_sandbox_layer_is_opt_in() {
         .stderr(contains("layers: claude, claude-sandbox"));
     let agents = read(&env.path().join("boxed/AGENTS.md"));
     assert!(agents.contains("Claude Code's sandbox"), "{agents}");
+}
+
+#[test]
+fn backup_creates_a_private_github_repo_the_first_time_then_pushes() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let gh = env.fake_gh(&[]);
+    env.wb(&root)
+        .arg("backup")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stderr(contains(
+            "backed up to https://github.com/octo/demo (private)",
+        ));
+    let create = read(&env.gh_log())
+        .lines()
+        .find(|call| call.starts_with("repo create"))
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        create,
+        format!(
+            "repo create octo/demo --private --source {} --remote origin --push \
+             --description Workspace: demo (made with workbay)",
+            root.display()
+        )
+    );
+    let remote = env.path().join("github/octo/demo.git");
+    let head = |dir: &std::path::Path, rev: &str| env.git(dir, &["rev-parse", rev]);
+    assert_eq!(head(&remote, "main"), head(&root, "HEAD"));
+
+    // With a remote, it pushes there, and --name no longer applies.
+    fs::write(root.join("notes/idea.md"), "an idea\n").unwrap();
+    env.git(&root, &["add", "notes/idea.md"]);
+    env.git(&root, &["commit", "-qm", "notes: an idea"]);
+    env.wb(&root)
+        .arg("backup")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stderr(contains(format!("pushing to {}", remote.display())));
+    assert_eq!(head(&remote, "main"), head(&root, "HEAD"));
+    env.wb(&root)
+        .args(["backup", "--name", "other"])
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .failure()
+        .stderr(contains("already has a remote"));
+}
+
+#[test]
+fn backup_follows_the_config_and_checks_the_name() {
+    let env = Env::new();
+    env.write_config("[backup]\nowner = \"acme\"\nvisibility = \"public\"\n");
+    let root = env.workspace("demo");
+    let gh = env.fake_gh(&[]);
+    env.wb(&root)
+        .args(["backup", "--name", "../escape"])
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .failure()
+        .stderr(contains("repo name"));
+    env.wb(&root)
+        .args(["backup", "--name", "team-notes"])
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stderr(contains(
+            "backed up to https://github.com/acme/team-notes (public)",
+        ));
+    assert!(env.path().join("github/acme/team-notes.git").exists());
+}
+
+#[test]
+fn backup_without_gh_or_commits_says_what_to_do() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .arg("backup")
+        .assert()
+        .failure()
+        .stderr(contains("needs the GitHub CLI").and(contains("git remote add origin")));
+    assert_eq!(env.git(&root, &["remote"]), "");
+
+    fs::remove_dir_all(root.join(".git")).unwrap();
+    env.git(&root, &["init", "-q"]);
+    env.wb(&root)
+        .arg("backup")
+        .assert()
+        .failure()
+        .stderr(contains("no commits yet"));
+}
+
+#[test]
+fn config_path_and_edit_use_your_config_and_editor() {
+    let env = Env::new();
+    let path = env.config_dir().join("config.toml");
+    assert_eq!(
+        env.stdout(&env.path(), &["config", "path"]),
+        format!("{}\n", path.display())
+    );
+
+    // VISUAL wins over EDITOR; a missing config file starts from the starter.
+    let editor = env.script(
+        "editor",
+        "cp \"$1\" \"$1.given\"\nprintf 'branch_prefix = \"edited\"\\n' > \"$1\"\n",
+    );
+    env.wb(&env.path())
+        .args(["config", "edit"])
+        .env("VISUAL", &editor)
+        .env("EDITOR", "false")
+        .assert()
+        .success()
+        .stderr("");
+    let given = read(&env.config_dir().join("config.toml.given"));
+    assert!(given.starts_with('#'), "not the starter:\n{given}");
+    assert_eq!(read(&path), "branch_prefix = \"edited\"\n");
+
+    // An edit that breaks the config is reported.
+    let breaker = env.script("breaker", "printf 'nonsense = 1\\n' > \"$1\"\n");
+    env.wb(&env.path())
+        .args(["config", "edit"])
+        .env("EDITOR", &breaker)
+        .assert()
+        .success()
+        .stderr(contains("nonsense"));
+}
+
+#[test]
+fn doctor_checks_tools_config_and_the_workspace() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let gh = env.fake_gh(&[]);
+    env.wb(&root)
+        .arg("doctor")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stdout(
+            contains("gh is installed and logged in")
+                .and(contains("no config file, so the defaults apply"))
+                .and(contains(
+                    "branch prefix 'tester' (from WORKBAY_BRANCH_PREFIX)",
+                ))
+                .and(contains("Workspace demo"))
+                .and(contains("template baseline is current"))
+                .and(contains("1 repo(s) cloned")),
+        );
+
+    // Problems in the workspace are warnings, with what to do about them.
+    fs::remove_dir_all(root.join("repos/app")).unwrap();
+    fs::write(
+        root.join("notes/plans/2026-01-01-broken.md"),
+        "---\nstatus: [\n---\n# Broken\n",
+    )
+    .unwrap();
+    fs::write(root.join(".workbay/upgrade.diff"), "changes\n").unwrap();
+    env.wb(&root).arg("doctor").assert().success().stdout(
+        contains("gh isn't installed")
+            .and(contains("not cloned: app; run `wb sync`"))
+            .and(contains("notes/plans/2026-01-01-broken.md: "))
+            .and(contains(".workbay/upgrade.diff has template changes")),
+    );
+
+    // A config that doesn't load breaks workbay: that fails.
+    env.write_config("nonsense = 1\n");
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .failure()
+        .stdout(contains("invalid config file"));
 }
