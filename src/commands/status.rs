@@ -2,15 +2,18 @@
 //! request, and the plan that owns it. git and gh calls run in parallel.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 
 use anyhow::Result;
 use serde::Serialize;
 
 use crate::cli::StatusArgs;
+use crate::config::Config;
 use crate::git::Worktree;
+use crate::plan_state::PlanView;
 use crate::plans::Plan;
 use crate::workspace::Workspace;
-use crate::{git, github, parallel, plans, ui};
+use crate::{git, github, json, parallel, plan_state, plans, ui};
 
 /// One clone or worktree.
 #[derive(Clone, Debug, Serialize)]
@@ -28,6 +31,15 @@ pub struct Row {
     pub plan: Option<String>,
 }
 
+impl Row {
+    /// Whether the row's branch has an open pull request (only known online).
+    pub fn has_open_pull_request(&self) -> bool {
+        self.pull_request
+            .as_deref()
+            .is_some_and(|pr| pr.split_whitespace().nth(1) == Some("OPEN"))
+    }
+}
+
 /// Whether to look up pull requests on GitHub.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Network {
@@ -43,14 +55,123 @@ pub fn run(args: &StatusArgs) -> Result<()> {
         Network::Online
     };
     let rows = collect(&workspace, network)?;
+    if args.by_plan {
+        return by_plan(&workspace, &rows, args.json);
+    }
     if args.json {
-        println!("{}", serde_json::to_string_pretty(&rows)?);
+        json::print_list("worktrees", &rows)?;
     } else if rows.is_empty() {
         ui::note("no repos cloned yet (try `wb repo add <url>` or `wb sync`)");
     } else {
         anstream::print!("{}", table(&rows));
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+struct PlanJson<'a> {
+    path: String,
+    title: &'a str,
+    status: &'a str,
+    state: plan_state::State,
+    owner: Option<&'a str>,
+    waiting_on: Option<&'a str>,
+    updated: Option<&'a str>,
+    last_activity: Option<&'a str>,
+    worktrees: &'a [&'a Row],
+}
+
+#[derive(Serialize)]
+struct ByPlanJson<'a> {
+    plans: Vec<PlanJson<'a>>,
+    unclaimed: &'a [&'a Row],
+}
+
+fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
+    let plans = plans::load_all(&workspace.root)?;
+    let idle_days = Config::load()?.plans.idle_days;
+    let (views, unclaimed) = plan_state::by_plan(workspace, &plans, rows, idle_days);
+    if as_json {
+        let plans = views
+            .iter()
+            .map(|view| PlanJson {
+                path: format!("notes/plans/{}", view.plan.file_name),
+                title: &view.plan.title,
+                status: view.plan.status(),
+                state: view.state,
+                owner: view.plan.meta.owner.as_deref(),
+                waiting_on: view.plan.meta.waiting_on.as_deref(),
+                updated: view.plan.meta.updated.as_deref(),
+                last_activity: view.last_activity.as_deref(),
+                worktrees: &view.rows,
+            })
+            .collect();
+        return json::print(&ByPlanJson {
+            plans,
+            unclaimed: &unclaimed,
+        });
+    }
+    if views.is_empty() {
+        ui::note("no open plans (start one with `wb plan new \"<title>\"`)");
+    } else {
+        anstream::print!("{}", plan_table(&views));
+    }
+    if !unclaimed.is_empty() {
+        let rows: Vec<Row> = unclaimed.into_iter().cloned().collect();
+        let mut text = String::from("\nWorktrees no plan claims:\n");
+        for line in table(&rows).lines() {
+            let _ = writeln!(text, "  {line}");
+        }
+        // Through anstream, which drops the table's styling when stdout isn't a terminal.
+        anstream::print!("{text}");
+    }
+    Ok(())
+}
+
+fn plan_table(views: &[PlanView<'_>]) -> String {
+    let dash = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or("-")
+            .to_owned()
+    };
+    let cells: Vec<Vec<String>> = views
+        .iter()
+        .map(|view| {
+            let worktrees: Vec<String> = view
+                .rows
+                .iter()
+                .map(|row| match row.pull_request.as_deref() {
+                    Some(pr) if pr != "-" && pr != "?" => format!("{} ({pr})", row.path),
+                    _ => row.path.clone(),
+                })
+                .collect();
+            vec![
+                view.state.label().to_owned(),
+                view.plan.file_name.clone(),
+                dash(view.plan.meta.owner.as_deref()),
+                dash(view.last_activity.as_deref()),
+                if worktrees.is_empty() {
+                    "-".to_owned()
+                } else {
+                    worktrees.join(", ")
+                },
+                view.plan.title.clone(),
+            ]
+        })
+        .collect();
+    ui::table(
+        &[
+            "STATE",
+            "PLAN",
+            "OWNER",
+            "LAST ACTIVE",
+            "WORKTREES",
+            "TITLE",
+        ],
+        &cells,
+    )
 }
 
 /// Status rows for every clone and worktree, repos sorted by name, main clone first.

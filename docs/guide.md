@@ -106,7 +106,16 @@ wb status
 
 `wb status` shows every main clone and worktree: its branch, uncommitted changes, commits behind and ahead of its upstream, its pull request, and the plan that owns it. It looks up pull requests with `gh`; `--offline` skips that, and `--json` prints the same data for scripts.
 
-`wb brief` prints a shorter version with the open plans, without touching the network. It's meant for the start of an agent session. Inside a worktree, it's about the plan that owns that worktree instead: its status, open steps, latest progress log entries, and the `wb plan note` command to log with. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
+`wb status --by-plan` groups the same worktrees by plan, most urgent first, with what each plan needs. It works that out from the plan and git, so nobody has to keep it current:
+
+- **waiting on you:** the plan's `waiting_on` is `you`.
+- **ready for review:** `waiting_on: review`, or an open pull request on one of its worktrees.
+- **blocked:** `status: blocked`, or waiting on `ci` or another plan.
+- **idle:** active, with no log entry, plan edit, or commit for 7 days (`plans.idle_days` in the [config](configuration.md#plans)).
+
+Worktrees no plan claims are listed after the plans.
+
+`wb brief` prints a shorter version with the open plans and their states, without touching the network. It's meant for the start of an agent session. Inside a worktree, it's about the plan that owns that worktree instead: its status, open steps, latest progress log entries, and the `wb plan note` command to log with. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
 
 `wb plan ls` lists open plans; `--all` includes finished ones.
 

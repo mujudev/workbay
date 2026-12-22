@@ -13,7 +13,7 @@ use crate::commands::vars;
 use crate::config::Config;
 use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
-use crate::{git, hooks, plans, state, ui, workspace};
+use crate::{git, hooks, json, plans, state, ui, workspace};
 
 pub fn run(command: &PlanCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -343,7 +343,7 @@ fn list(workspace: &Workspace, all: bool, json: bool) -> Result<()> {
                 problem: plan.problem.as_deref(),
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&listed)?);
+        json::print_list("plans", &listed)?;
         return Ok(());
     }
     if shown.is_empty() {
@@ -400,7 +400,7 @@ fn show(workspace: &Workspace, query: &str, log: usize, json: bool) -> Result<()
             log: &plan.log,
             problem: plan.problem.as_deref(),
         };
-        println!("{}", serde_json::to_string_pretty(&shown)?);
+        json::print(&shown)?;
         return Ok(());
     }
     if let Some(problem) = &plan.problem {

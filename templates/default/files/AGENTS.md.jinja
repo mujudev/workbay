@@ -50,17 +50,15 @@ Shell commands run in Claude Code's sandbox, which can't read credentials (`~/.s
 When the user asks where things stand. Read only: change nothing, commit nothing. Given a focus (a topic or a plan), read that in full and skim the rest.
 
 1. **Project state.** The Status section of README.md.
-2. **Plans.** Every plan whose `status` is `active`, `blocked`, or `draft`: its latest Progress log entry and its unchecked steps (`wb plan show <plan>` prints both).
-3. **Repos.** `wb status`: uncommitted work, commits not pushed, and each PR's state.
-4. **Tasks.** If Tools lists a task tracker, this workspace's open tasks there, noting overdue and blocked ones.
-5. **Loose ends**, the ones that exist:
+2. **Plans and repos.** `wb status --by-plan --json`: what each open plan needs (waiting on you, ready for review, blocked, idle), its worktrees with uncommitted work, commits not pushed, and PRs, and the worktrees no plan claims. For each plan, its latest Progress log entry and unchecked steps (`wb plan show <plan>`).
+3. **Tasks.** If Tools lists a task tracker, this workspace's open tasks there, noting overdue and blocked ones.
+4. **Loose ends**, the ones that exist:
    - `.workbay/upgrade.diff` (template changes waiting to be reconciled)
    - uncommitted files at the workspace root (`git status --short`)
-   - open plans whose `updated` date is more than 7 days old
    - with a task tracker: open tasks with no plan, and plans with no `task:` link
-   - worktrees no plan owns, and finished worktrees (`wb clean --dry-run --offline` lists them)
+   - finished worktrees (`wb clean --dry-run --offline` lists them)
 
-Then report briefly, in this order: where things stand (two or three sentences); what's in flight (one line per active plan: status, last progress, next step, worktree and PR); what's blocked or overdue, and by what; the loose ends; and one recommended next step with the reason. A recommendation, not a menu.
+Then report briefly, in this order: where things stand (two or three sentences); what needs the user (waiting on you, ready for review); what's in flight (one line per active plan: last progress, next step, worktree and PR); what's blocked or idle, and why; the loose ends; and one recommended next step with the reason. A recommendation, not a menu.
 
 ### Wrapping up
 

@@ -35,6 +35,9 @@ post_worktree = []          # shell commands run after `wb worktree new`
 post_plan_done = []         # shell commands run after `wb plan done`
 post_clean = []             # shell commands run after `wb clean` removes worktrees
 
+[plans]
+idle_days = 7               # days without activity before an active plan shows as idle; 0 = never
+
 [backup]
 # owner = "your-org"        # unset means your GitHub login
 visibility = "private"      # private | internal | public
@@ -120,6 +123,10 @@ post_plan_done = ["git add \"$WORKBAY_PLAN\" && git commit -m \"plan: $WORKBAY_P
 ```
 
 Hooks come only from your own config. A workspace can't add any.
+
+## Plans
+
+`wb status --by-plan` and `wb brief` show an active plan as idle when it has had no progress log entry, `updated` date, or commit in its worktrees for `plans.idle_days` days (default 7). Set it to 0 to turn that off.
 
 ## Backups
 

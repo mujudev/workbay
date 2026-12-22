@@ -61,7 +61,7 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
         .success()
         .stdout(contains("tester/fix-login"));
     assert_eq!(
-        env.json(&root, &["worktree", "ls", "--json"]),
+        env.json(&root, &["worktree", "ls", "--json"])["worktrees"],
         serde_json::json!([{
             "repo": "app",
             "branch": "tester/fix-login",
@@ -82,7 +82,7 @@ fn status_and_brief_show_which_plan_owns_a_worktree() {
     );
     fs::write(&plan_path, plan).unwrap();
 
-    let rows = env.json(&root, &["status", "--json"]);
+    let rows = env.json(&root, &["status", "--json"])["worktrees"].clone();
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["main_clone"], true);
@@ -345,7 +345,7 @@ fn plans_are_created_from_the_template_and_listed() {
     assert!(!text.contains("YYYY-MM-DD"), "{text}");
 
     let plans = env.json(&root, &["plan", "ls", "--json"]);
-    let plan = &plans.as_array().unwrap()[0];
+    let plan = &plans["plans"].as_array().unwrap()[0];
     assert!(
         plan["path"]
             .as_str()
@@ -574,7 +574,8 @@ fn status_looks_up_pull_requests_once_per_repo() {
     assert!(output.status.success());
     let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let pr = |branch: &str| {
-        rows.as_array()
+        rows["worktrees"]
+            .as_array()
             .unwrap()
             .iter()
             .find(|row| row["branch"] == branch)
@@ -625,7 +626,7 @@ fn repo_list_shows_each_repo_and_whether_it_is_cloned() {
 
     fs::remove_dir_all(root.join("repos/app")).unwrap();
     assert_eq!(
-        env.json(&root, &["repo", "ls", "--json"]),
+        env.json(&root, &["repo", "ls", "--json"])["repos"],
         serde_json::json!([{
             "name": "app",
             "url": upstream.display().to_string(),

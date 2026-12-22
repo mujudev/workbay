@@ -157,6 +157,10 @@ Options:
       --offline
           Skip pull request lookups (no network)
 
+      --by-plan
+          Group by plan, with what each needs: waiting on you, ready for review, blocked, idle,
+          active, or draft. Worktrees no plan claims come last
+
       --json
           Print JSON instead of a table
 
@@ -169,7 +173,8 @@ Columns:
 Examples:
   wb status
   wb status --offline
-  wb status --json | jq '.[] | select(.changes > 0)'
+  wb status --json | jq '.worktrees[] | select(.changes > 0)'
+  wb status --by-plan   what each plan needs: waiting on you, ready for review, ...
 ```
 
 ## wb brief

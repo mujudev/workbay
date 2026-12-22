@@ -73,6 +73,11 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # post_plan_done = []
 # post_clean = []
 
+[plans]
+# An active plan with no log entry, plan edit, or commit in its worktrees for this many
+# days shows as idle in `wb status --by-plan` and `wb brief`. 0 turns that off.
+# idle_days = 7
+
 [backup]
 # Where `wb backup` creates the workspace's GitHub repo. Unset owner means your login.
 # owner = "your-name"
@@ -91,6 +96,7 @@ pub struct Config {
     pub vars: BTreeMap<String, toml::Value>,
     pub worktree: WorktreeConfig,
     pub hooks: HooksConfig,
+    pub plans: PlansConfig,
     pub backup: BackupConfig,
 }
 
@@ -103,6 +109,7 @@ impl Default for Config {
             vars: BTreeMap::new(),
             worktree: WorktreeConfig::default(),
             hooks: HooksConfig::default(),
+            plans: PlansConfig::default(),
             backup: BackupConfig::default(),
         }
     }
@@ -157,6 +164,18 @@ pub struct HooksConfig {
     pub post_worktree: Vec<String>,
     pub post_plan_done: Vec<String>,
     pub post_clean: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlansConfig {
+    pub idle_days: u32,
+}
+
+impl Default for PlansConfig {
+    fn default() -> Self {
+        Self { idle_days: 7 }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

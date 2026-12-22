@@ -4,6 +4,7 @@
 //! workspace, it's about the whole workspace. It's fast, and it never fails: problems
 //! are reported in its output.
 
+use std::collections::HashMap;
 use std::env;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -12,9 +13,11 @@ use anyhow::Result;
 
 use crate::commands::status;
 use crate::commands::status::{Network, Row};
+use crate::config::{Config, PlansConfig};
+use crate::plan_state::State;
 use crate::plans::Plan;
 use crate::workspace::Workspace;
-use crate::{git, plans, state};
+use crate::{git, plan_state, plans, state};
 
 /// How many progress log entries a worktree brief shows.
 const LOG_ENTRIES: usize = 3;
@@ -31,13 +34,31 @@ fn render() -> Result<String> {
     let plans = plans::load_all(&workspace.root)?;
     let rows = status::collect(&workspace, Network::Offline);
     let here = env::current_dir()?;
+    // A broken config is doctor's to report: the brief goes on with the defaults.
+    let idle_days = Config::load().map_or(PlansConfig::default().idle_days, |c| c.plans.idle_days);
+    let states: HashMap<&str, State> = plan_state::by_plan(
+        &workspace,
+        &plans,
+        rows.as_deref().unwrap_or_default(),
+        idle_days,
+    )
+    .0
+    .into_iter()
+    .map(|view| (view.plan.file_name.as_str(), view.state))
+    .collect();
+    let state = |plan: &Plan| {
+        states.get(plan.file_name.as_str()).map_or_else(
+            || plan.status().to_owned(),
+            |state| state.label().to_owned(),
+        )
+    };
     let worktree = rows
         .as_ref()
         .ok()
         .and_then(|rows| current_worktree(&workspace, rows, &here));
     Ok(match worktree {
-        Some(row) => worktree_brief(&workspace, &plans, row),
-        None => workspace_brief(&workspace, &plans, rows.as_deref()),
+        Some(row) => worktree_brief(&workspace, &plans, row, &state),
+        None => workspace_brief(&workspace, &plans, rows.as_deref(), &state),
     })
 }
 
@@ -64,6 +85,7 @@ fn workspace_brief(
     workspace: &Workspace,
     plans: &[Plan],
     rows: Result<&[Row], &anyhow::Error>,
+    state: &dyn Fn(&Plan) -> String,
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -80,7 +102,7 @@ fn workspace_brief(
             out,
             "- {} [{}, updated {updated}] {}",
             plan.file_name,
-            plan.status(),
+            state(plan),
             plan.title
         );
         any_open = true;
@@ -115,7 +137,12 @@ fn workspace_brief(
     out
 }
 
-fn worktree_brief(workspace: &Workspace, plans: &[Plan], row: &Row) -> String {
+fn worktree_brief(
+    workspace: &Workspace,
+    plans: &[Plan],
+    row: &Row,
+    state: &dyn Fn(&Plan) -> String,
+) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -135,7 +162,7 @@ fn worktree_brief(workspace: &Workspace, plans: &[Plan], row: &Row) -> String {
     let mut attention = workspace_attention(workspace);
     match plan {
         Some(plan) => {
-            push_plan(&mut out, plan);
+            push_plan(&mut out, plan, &state(plan));
             if let Some(problem) = &plan.problem {
                 attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
             }
@@ -161,15 +188,13 @@ fn worktree_brief(workspace: &Workspace, plans: &[Plan], row: &Row) -> String {
     out
 }
 
-fn push_plan(out: &mut String, plan: &Plan) {
+fn push_plan(out: &mut String, plan: &Plan, state: &str) {
     let stem = plan.file_name.trim_end_matches(".md");
     let updated = plan.meta.updated.as_deref().unwrap_or("?");
     let _ = writeln!(
         out,
-        "Plan: notes/plans/{} [{}, updated {updated}] {}",
-        plan.file_name,
-        plan.status(),
-        plan.title
+        "Plan: notes/plans/{} [{state}, updated {updated}] {}",
+        plan.file_name, plan.title
     );
     let field = |value: Option<&str>| {
         value

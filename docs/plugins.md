@@ -32,12 +32,15 @@ Built-in commands come first: a plugin called `wb-status` never runs, because `w
 Read what you need from the files: `workbay.toml` for the repos, `notes/plans/` for plans, `repos/<repo>/` and `worktrees/<repo>/<slug>/` for the code. For data that `wb` has already worked out, call it and read its JSON:
 
 ```sh
-wb status --json --offline   # every clone and worktree, with branch, changes, and owning plan
-wb repo ls --json            # the repos in workbay.toml, and whether each is cloned
-wb worktree ls --json        # every worktree, with its branch and owning plan
-wb plan ls --all --json      # every plan, with its frontmatter
-wb plan show <plan> --json   # one plan: frontmatter, open steps, and its whole progress log
+wb status --json --offline           # .worktrees: every clone and worktree, with branch, changes, and owning plan
+wb status --by-plan --json --offline # .plans: each plan's state and worktrees; .unclaimed: worktrees no plan claims
+wb repo ls --json                    # .repos: the repos in workbay.toml, and whether each is cloned
+wb worktree ls --json                # .worktrees: every worktree, with its branch and owning plan
+wb plan ls --all --json              # .plans: every plan, with its frontmatter
+wb plan show <plan> --json           # one plan: frontmatter, open steps, and its whole progress log
 ```
+
+Each prints one JSON object whose first key is `schema_version` (now 1). It goes up when a field is renamed or removed or changes meaning; new fields can appear without it. Check it if your plugin depends on the shape, for example `jq -e '.schema_version == 1'`.
 
 `wb` prints data to stdout and messages to stderr, so a plugin can capture one without the other.
 

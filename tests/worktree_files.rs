@@ -49,7 +49,7 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
         exclude.contains("/.claude/settings.local.json\n"),
         "{exclude}"
     );
-    let rows = env.json(&root, &["status", "--json", "--offline"]);
+    let rows = env.json(&root, &["status", "--json", "--offline"])["worktrees"].clone();
     assert_eq!(rows[1]["changes"], 0, "{rows}");
     env.wb(&root)
         .args(["worktree", "rm", "app", "fix-login"])

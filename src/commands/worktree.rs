@@ -14,7 +14,9 @@ use crate::config::{Config, InstallMode};
 use crate::git::Checkout;
 use crate::state::State;
 use crate::workspace::Workspace;
-use crate::{config, git, github, hooks, plans, process, shell, ui, workspace, worktree_files};
+use crate::{
+    config, git, github, hooks, json, plans, process, shell, ui, workspace, worktree_files,
+};
 
 pub fn run(command: &WorktreeCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -508,7 +510,7 @@ fn list(workspace: &Workspace, repo: Option<&str>, json: bool) -> Result<()> {
         }
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&listed)?);
+        json::print_list("worktrees", &listed)?;
         return Ok(());
     }
     if listed.is_empty() {

@@ -10,7 +10,7 @@ use crate::cli::RepoCommand;
 use crate::commands::vars;
 use crate::manifest::Repo;
 use crate::workspace::Workspace;
-use crate::{git, manifest, ui};
+use crate::{git, json, manifest, ui};
 
 pub fn run(command: &RepoCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -90,7 +90,7 @@ fn list(workspace: &Workspace, json: bool) -> Result<()> {
                 cloned: workspace.repo_dir(&repo.name).join(".git").exists(),
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&listed)?);
+        json::print_list("repos", &listed)?;
         return Ok(());
     }
     if repos.is_empty() {

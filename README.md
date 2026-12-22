@@ -99,7 +99,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 |---|---|
 | `wb init [name]` | Create a workspace in `./name`, or turn the current directory into one. `--template`, `--with`/`--without <layer>`, `--var key=value`, `--backup`. |
 | `wb upgrade` | Pull in template changes without losing your edits. `--dry-run`. |
-| `wb status` | Every clone and worktree: branch, uncommitted changes, ahead/behind, PR, owning plan. `--offline`, `--json`. |
+| `wb status` | Every clone and worktree: branch, uncommitted changes, ahead/behind, PR, owning plan. `--by-plan` groups them by plan, with what each needs (waiting on you, ready for review, blocked, idle). `--offline`, `--json`. |
 | `wb brief` | A short offline snapshot for agent session-start hooks; in a worktree, of the plan that owns it. |
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why`. |

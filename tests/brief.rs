@@ -129,7 +129,7 @@ fn brief_and_status_agree_on_who_owns_a_worktree() {
     assert!(text.contains("  - branch: tester/fix-login\n"), "{text}");
     fs::write(&plan, text).unwrap();
 
-    let rows = env.json(&root, &["status", "--json"]);
+    let rows = env.json(&root, &["status", "--json"])["worktrees"].clone();
     let owner = rows[1]["plan"].as_str().unwrap();
     assert!(owner.ends_with("fix-login.md (draft)"), "{rows}");
     let brief = env.stdout(&root.join("worktrees/app/fix-login"), &["brief"]);

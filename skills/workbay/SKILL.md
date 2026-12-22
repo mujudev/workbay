@@ -22,7 +22,7 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 ## Working on a task
 
 1. `wb brief`: open plans, repos, worktrees, and problems; inside a worktree, the plan that owns it. Offline, fast, and always exits 0.
-2. `wb status --json`: every clone and worktree, with `branch`, `changes`, `ahead`, `behind`, `pull_request`, and `plan`. Leave alone a worktree whose `plan` is another task's. `--offline` skips the PR lookups.
+2. `wb status --json`: every clone and worktree (`.worktrees`), with `branch`, `changes`, `ahead`, `behind`, `pull_request`, and `plan`. Leave alone a worktree whose `plan` is another task's. `--offline` skips the PR lookups.
 3. `wb plan new "Short title"`: creates a plan from the template and prints its path. Fill it in.
 4. `wb worktree new <repo> <topic> --plan <plan>`: creates the worktree, prints its path (so `cd "$(wb worktree new api fix-login --plan fix-login)"` works), and records it in the plan's `repos:`, so `wb status` and other agents know who owns it. A new branch gets the user's prefix; an existing branch is checked out as is. `--pr <number>` checks out a pull request, `--base <ref>` sets the starting point, and `--install` runs the dependency install.
 5. `wb plan note <plan> "<what it did; what's next>"` after each commit in a worktree, and whenever you stop or change course. Pass `--author <your name>` unless `WORKBAY_AUTHOR` is set. `wb plan show <plan>` prints the plan's state and latest entries.
@@ -35,6 +35,7 @@ A plan argument is its file name or the slug after the date (`fix-login`).
 | Command | What it does |
 |---|---|
 | `wb repo add <url> --why "<reason>"` | Clone a repo into repos/ and record it in workbay.toml |
+| `wb status --by-plan --json` | Each plan's state (`waiting_on_you`, `ready_for_review`, `blocked`, `idle`, `active`, `draft`) and worktrees, most urgent first |
 | `wb repo ls --json`, `wb wt ls --json`, `wb plan ls --json` | List repos, worktrees, or open plans (`--all` for every plan) |
 | `wb plan show <plan> --json` | A plan's frontmatter, open steps, and whole progress log |
 | `wb worktree rm <repo> <worktree>` | Remove one worktree; refuses when work would be lost |
@@ -46,7 +47,7 @@ A plan argument is its file name or the slug after the date (`fix-login`).
 
 ## Rules
 
-- Read state with `--json`, not the tables. Results go to stdout, and notes and errors to stderr. `wb` exits 0 on success and 1 on failure.
+- Read state with `--json`, not the tables. Every JSON output is an object starting with `schema_version`. Results go to stdout, and notes and errors to stderr. `wb` exits 0 on success and 1 on failure.
 - Clone and make worktrees with `wb`, not `git clone`, `git worktree add`, or `gh pr checkout`: `wb` also records ownership, copies `.env` files, and keeps worktrees where `wb status` and `wb clean` see them.
 - Never commit, switch branches, or edit tracked files in `repos/<repo>`: `wb sync` and new worktrees depend on it staying clean. Untracked files like `.env` belong there, so new worktrees can copy them.
 - `wb worktree rm` and `wb repo rm` refuse when work would be lost. Pass `--force` only when the user says to.

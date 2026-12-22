@@ -173,7 +173,7 @@ fn worktree_new_records_the_worktree_in_its_plan() {
         ),
         "{text}"
     );
-    let rows = env.json(&root, &["status", "--json", "--offline"]);
+    let rows = env.json(&root, &["status", "--json", "--offline"])["worktrees"].clone();
     assert!(
         rows[1]["plan"]
             .as_str()
@@ -376,7 +376,7 @@ fn clean_only_trusts_a_plan_for_its_own_repo() {
         .stdout(contains("worktrees/web/fix").not());
     assert!(other.exists());
     // Nor does status say the plan owns it.
-    let rows = env.json(&root, &["status", "--json", "--offline"]);
+    let rows = env.json(&root, &["status", "--json", "--offline"])["worktrees"].clone();
     let web = rows
         .as_array()
         .unwrap()

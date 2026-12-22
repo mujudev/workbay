@@ -38,7 +38,8 @@ Columns:
 Examples:
   wb status
   wb status --offline
-  wb status --json | jq '.[] | select(.changes > 0)'";
+  wb status --json | jq '.worktrees[] | select(.changes > 0)'
+  wb status --by-plan   what each plan needs: waiting on you, ready for review, ...";
 
 const SYNC_EXAMPLES: &str = "\
 Examples:
@@ -295,6 +296,11 @@ pub struct StatusArgs {
     /// Skip pull request lookups (no network).
     #[arg(long, alias = "no-pr")]
     pub offline: bool,
+
+    /// Group by plan, with what each needs: waiting on you, ready for review, blocked,
+    /// idle, active, or draft. Worktrees no plan claims come last.
+    #[arg(long)]
+    pub by_plan: bool,
 
     /// Print JSON instead of a table.
     #[arg(long)]
