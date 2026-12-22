@@ -250,6 +250,40 @@ pub fn refresh_all(workspace: &Workspace, renderer: &Renderer, mode: Mode) -> Re
     Ok(written)
 }
 
+/// The worktree files missing from the workspace's worktrees, as (worktree, file) pairs
+/// relative to the workspace root and the worktree. Files the repo tracks, and paths
+/// through symlinks, don't count: `install` never writes those.
+pub fn missing(workspace: &Workspace, renderer: &Renderer) -> Vec<(String, String)> {
+    let mut missing = Vec::new();
+    for repo in workspace.cloned_repos().unwrap_or_default() {
+        let Ok(worktrees) = git::worktrees(&workspace.repo_dir(&repo)) else {
+            continue;
+        };
+        for worktree in worktrees {
+            if !worktree.path.is_dir() || key(workspace, &repo, &worktree.path).is_none() {
+                continue;
+            }
+            let target = Target {
+                repo: &repo,
+                branch: worktree.branch.as_deref().unwrap_or_default(),
+                path: &worktree.path,
+            };
+            let Ok(files) = renderer.render(workspace, &target).map(|r| r.files) else {
+                continue;
+            };
+            for path in files.keys() {
+                if workspace::reject_symlinks(&worktree.path, Path::new(path)).is_ok()
+                    && !worktree.path.join(path).exists()
+                    && !git::is_tracked(&worktree.path, path)
+                {
+                    missing.push((workspace.relative(&worktree.path), path.clone()));
+                }
+            }
+        }
+    }
+    missing
+}
+
 /// Forgets what workbay wrote into a worktree, once it's removed. Takes the key from
 /// [`key`], found before the worktree went away.
 pub fn forget(workspace: &Workspace, repo: &str, key: &Path) {

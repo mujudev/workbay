@@ -4,20 +4,25 @@ use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Component, Path};
+use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::cli::PlanCommand;
+use crate::commands::status::{self, Network};
 use crate::commands::vars;
 use crate::config::Config;
 use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
-use crate::{git, hooks, json, plans, state, ui, workspace};
+use crate::{git, hooks, json, plan_state, plans, state, ui, workspace};
 
-pub fn run(command: &PlanCommand) -> Result<()> {
+pub fn run(command: &PlanCommand) -> Result<ExitCode> {
     let workspace = Workspace::discover()?;
-    match command {
+    if let PlanCommand::Check { plan } = command {
+        return check(&workspace, plan.as_deref());
+    }
+    let result = match command {
         PlanCommand::New { title, task } => new(&workspace, title, task.as_deref()),
         PlanCommand::List { all, json } => list(&workspace, *all, *json),
         PlanCommand::Show { plan, log, json } => show(&workspace, plan, *log, *json),
@@ -38,7 +43,9 @@ pub fn run(command: &PlanCommand) -> Result<()> {
             note.as_deref(),
             author.as_deref(),
         ),
-    }
+        PlanCommand::Check { .. } => unreachable!("handled above"),
+    };
+    result.map(|()| ExitCode::SUCCESS)
 }
 
 fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
@@ -297,12 +304,39 @@ pub fn warn_unlogged(plan: &Plan, path: &Path, relative: &str, default_branch: &
         .filter(|date| last.is_none_or(|last| date.as_str() > last))
         .count();
     if unlogged > 0 {
-        let stem = plan.file_name.trim_end_matches(".md");
         ui::warn(format_args!(
             "{relative}: {unlogged} commit(s) newer than the last progress log entry in \
-             notes/plans/{}; log what they did with `wb plan note {stem} \"...\"`",
-            plan.file_name
+             notes/plans/{}; log what they did with `wb plan note {} \"...\"`",
+            plan.file_name,
+            plans::command_name(plan)
         ));
+    }
+}
+
+fn check(workspace: &Workspace, query: Option<&str>) -> Result<ExitCode> {
+    let plans = plans::load_all(&workspace.root)?;
+    let rows = status::collect(workspace, Network::Offline)?;
+    let idle_days = Config::load()?.plans.idle_days;
+    let (views, unclaimed) = plan_state::by_plan(workspace, &plans, &rows, idle_days);
+    let findings = match query {
+        Some(query) => {
+            let plan = find(workspace, query)?;
+            let view = views
+                .iter()
+                .find(|view| view.plan.file_name == plan.file_name);
+            view.map(|view| plan_state::findings(std::slice::from_ref(view), &[]))
+                .unwrap_or_default()
+        }
+        None => plan_state::findings(&views, &unclaimed),
+    };
+    for finding in &findings {
+        println!("{finding}");
+    }
+    if findings.is_empty() {
+        ui::note("no drift: the plans match git");
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::FAILURE)
     }
 }
 

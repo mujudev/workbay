@@ -36,16 +36,16 @@ fn render() -> Result<String> {
     let here = env::current_dir()?;
     // A broken config is doctor's to report: the brief goes on with the defaults.
     let idle_days = Config::load().map_or(PlansConfig::default().idle_days, |c| c.plans.idle_days);
-    let states: HashMap<&str, State> = plan_state::by_plan(
+    let (views, unclaimed) = plan_state::by_plan(
         &workspace,
         &plans,
         rows.as_deref().unwrap_or_default(),
         idle_days,
-    )
-    .0
-    .into_iter()
-    .map(|view| (view.plan.file_name.as_str(), view.state))
-    .collect();
+    );
+    let states: HashMap<&str, State> = views
+        .iter()
+        .map(|view| (view.plan.file_name.as_str(), view.state))
+        .collect();
     let state = |plan: &Plan| {
         states.get(plan.file_name.as_str()).map_or_else(
             || plan.status().to_owned(),
@@ -56,10 +56,24 @@ fn render() -> Result<String> {
         .as_ref()
         .ok()
         .and_then(|rows| current_worktree(&workspace, rows, &here));
-    Ok(match worktree {
-        Some(row) => worktree_brief(&workspace, &plans, row, &state),
-        None => workspace_brief(&workspace, &plans, rows.as_deref(), &state),
-    })
+    let Some(row) = worktree else {
+        let drift = plan_state::findings(&views, &unclaimed);
+        return Ok(workspace_brief(
+            &workspace,
+            &plans,
+            rows.as_deref(),
+            &state,
+            &drift,
+        ));
+    };
+    // Only the drift of the plan that claims this worktree.
+    let claimant = plans::claiming_plan(&plans, &row.repo, &row.path, row.branch.as_deref());
+    let mine: Vec<_> = views
+        .into_iter()
+        .filter(|view| claimant.is_some_and(|p| p.file_name == view.plan.file_name))
+        .collect();
+    let drift = plan_state::findings(&mine, &[]);
+    Ok(worktree_brief(&workspace, &plans, row, &state, &drift))
 }
 
 /// The worktree under `worktrees/` that `dir` is in, if any.
@@ -86,6 +100,7 @@ fn workspace_brief(
     plans: &[Plan],
     rows: Result<&[Row], &anyhow::Error>,
     state: &dyn Fn(&Plan) -> String,
+    drift: &[String],
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -133,6 +148,7 @@ fn workspace_brief(
             attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
         }
     }
+    attention.extend_from_slice(drift);
     push_attention(&mut out, &attention);
     out
 }
@@ -142,6 +158,7 @@ fn worktree_brief(
     plans: &[Plan],
     row: &Row,
     state: &dyn Fn(&Plan) -> String,
+    drift: &[String],
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -184,12 +201,12 @@ fn worktree_brief(
             "\n{others} other open plan(s): `wb brief` at the workspace root lists them."
         );
     }
+    attention.extend_from_slice(drift);
     push_attention(&mut out, &attention);
     out
 }
 
 fn push_plan(out: &mut String, plan: &Plan, state: &str) {
-    let stem = plan.file_name.trim_end_matches(".md");
     let updated = plan.meta.updated.as_deref().unwrap_or("?");
     let _ = writeln!(
         out,
@@ -241,22 +258,12 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
             }
         }
     }
-    // The name is untrusted (a workspace can be someone else's repo), and this line is a
-    // command agents run: only a plain name goes into it.
-    let name = if is_plain_name(stem) { stem } else { "<plan>" };
+    // The name is untrusted, and this line is a command agents run.
     let _ = writeln!(
         out,
-        "\nAfter each commit here, log it: wb plan note {name} \"<what it did; what's next>\""
+        "\nAfter each commit here, log it: wb plan note {} \"<what it did; what's next>\"",
+        plans::command_name(plan)
     );
-}
-
-/// Letters, digits, `-`, `_`, and `.`, starting with a letter or digit: safe to paste into
-/// a shell command unquoted.
-fn is_plain_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 fn workspace_attention(workspace: &Workspace) -> Vec<String> {

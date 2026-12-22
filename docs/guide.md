@@ -113,7 +113,16 @@ wb status
 - **blocked:** `status: blocked`, or waiting on `ci` or another plan.
 - **idle:** active, with no log entry, plan edit, or commit for 7 days (`plans.idle_days` in the [config](configuration.md#plans)).
 
-Worktrees no plan claims are listed after the plans.
+Worktrees no plan claims are listed after the plans, then any drift: places where a plan and git disagree.
+
+- **Unlogged commits:** commits in a plan's worktrees newer than its last progress log entry.
+- **Merged but open:** a merged pull request on a plan that's still open (needs `gh`).
+- **Unpushed work:** a done or abandoned plan whose worktree has commits on no remote.
+- **Missing worktree:** an open plan names a worktree that doesn't exist.
+- **Unsaved edits:** plan changes not committed to the workspace, so other sessions and machines don't see them.
+- **Unclaimed worktree:** a worktree no plan claims.
+
+Each comes with what to do about it. `wb plan check` lists them (offline, so without merged pull requests) and exits 1 when there are any, for scripts and agent hooks; `wb plan check <plan>` checks one plan. `wb brief` and `wb doctor` show them too.
 
 `wb brief` prints a shorter version with the open plans and their states, without touching the network. It's meant for the start of an agent session. Inside a worktree, it's about the plan that owns that worktree instead: its status, open steps, latest progress log entries, and the `wb plan note` command to log with. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
 

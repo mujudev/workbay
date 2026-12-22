@@ -116,6 +116,76 @@ fn days_between(from: &str, to: &str) -> Option<i64> {
     Some(i64::from(from.until(to).ok()?.get_days()))
 }
 
+/// Where a plan and git disagree. Worked out offline, except `MergedButOpen`, which needs
+/// pull request states (`wb status --by-plan` without `--offline`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Drift {
+    /// Commits in one of an open plan's worktrees dated after its last log entry.
+    UnloggedCommits { worktree: String, commits: usize },
+    /// A merged pull request on a plan that's still open.
+    MergedButOpen {
+        worktree: String,
+        pull_request: String,
+    },
+    /// A done or abandoned plan's worktree with commits on no remote.
+    UnpushedWork { worktree: String, commits: usize },
+    /// An open plan names a worktree that doesn't exist.
+    MissingWorktree { worktree: String },
+    /// The plan file has changes not committed to the workspace.
+    UnsavedEdits,
+}
+
+impl Drift {
+    /// What's wrong, and what to do about it.
+    pub fn describe(&self, plan: &Plan) -> String {
+        let file = format!("notes/plans/{}", plan.file_name);
+        let name = plans::command_name(plan);
+        let status = plan.status();
+        match self {
+            Self::UnloggedCommits { worktree, commits } => format!(
+                "{worktree}: {commits} commit(s) newer than the last progress log entry in \
+                 {file}; log them with `wb plan note {name} \"<what they did; what's next>\"`"
+            ),
+            Self::MergedButOpen {
+                worktree,
+                pull_request,
+            } => format!(
+                "{worktree}: pull request {pull_request} is merged, but {file} is still \
+                 {status}; finish it with `wb plan done {name}`"
+            ),
+            Self::UnpushedWork { worktree, commits } => format!(
+                "{worktree}: {commits} commit(s) on no remote, but {file} is {status}; push \
+                 them or decide what to keep before removing the worktree"
+            ),
+            Self::MissingWorktree { worktree } => {
+                format!("{file} names {worktree}, which doesn't exist; fix its `repos:` block")
+            }
+            Self::UnsavedEdits => format!(
+                "{file} has changes not committed to the workspace; commit it so other \
+                 sessions see them"
+            ),
+        }
+    }
+}
+
+/// The message for a worktree under `worktrees/` that no plan claims.
+pub fn describe_unclaimed(row: &Row) -> String {
+    format!(
+        "{}: no plan claims it; add it to its plan's `repos:` block, or remove it",
+        row.path
+    )
+}
+
+/// Every drift message for `views`, then one for each worktree no plan claims.
+pub fn findings(views: &[PlanView<'_>], unclaimed: &[&Row]) -> Vec<String> {
+    views
+        .iter()
+        .flat_map(|view| view.drift.iter().map(|drift| drift.describe(view.plan)))
+        .chain(unclaimed.iter().map(|row| describe_unclaimed(row)))
+        .collect()
+}
+
 /// One plan with the worktrees it claims.
 #[derive(Debug)]
 pub struct PlanView<'a> {
@@ -123,11 +193,12 @@ pub struct PlanView<'a> {
     pub state: State,
     pub last_activity: Option<String>,
     pub rows: Vec<&'a Row>,
+    pub drift: Vec<Drift>,
 }
 
 /// Groups the worktree rows by the plan that claims them. Returns every open plan, plus
-/// closed ones that still have worktrees, most urgent first; and the worktrees under
-/// `worktrees/` that no plan claims.
+/// closed ones that still have worktrees or drift, most urgent first; and the worktrees
+/// under `worktrees/` that no plan claims.
 pub fn by_plan<'a>(
     workspace: &Workspace,
     plans: &'a [Plan],
@@ -144,20 +215,31 @@ pub fn by_plan<'a>(
             None => {}
         }
     }
+    let unsaved: Vec<String> = git::changed_paths(&workspace.root, plans::PLANS_DIR)
+        .into_iter()
+        .filter_map(|path| {
+            path.strip_prefix(&format!("{}/", plans::PLANS_DIR))
+                .map(str::to_owned)
+        })
+        .collect();
     let mut defaults = HashMap::new();
     let mut views: Vec<PlanView<'a>> = plans
         .iter()
         .filter_map(|plan| {
             let rows = claimed.remove(plan.file_name.as_str()).unwrap_or_default();
-            if !plan.is_open() && rows.is_empty() {
+            let (activity, mut drift) = examine(workspace, plan, &rows, &mut defaults);
+            if unsaved.contains(&plan.file_name) {
+                drift.push(Drift::UnsavedEdits);
+            }
+            if !plan.is_open() && rows.is_empty() && drift.is_empty() {
                 return None;
             }
-            let activity = activity(workspace, &rows, &mut defaults);
             Some(PlanView {
                 plan,
                 state: state(plan, &activity, &today, idle_days),
                 last_activity: last_activity(plan, &activity),
                 rows,
+                drift,
             })
         })
         .collect();
@@ -166,30 +248,85 @@ pub fn by_plan<'a>(
     (views, unclaimed)
 }
 
-fn activity(
+/// The activity and drift of one plan's worktrees.
+fn examine(
     workspace: &Workspace,
+    plan: &Plan,
     rows: &[&Row],
     defaults: &mut HashMap<String, Option<String>>,
-) -> Activity {
+) -> (Activity, Vec<Drift>) {
     let mut activity = Activity::default();
-    for row in rows.iter().filter(|row| !row.missing) {
+    let mut drift = Vec::new();
+    let last_logged = plan.log.last().map(|entry| entry.date.as_str());
+    for row in rows {
+        if row.missing {
+            if plan.is_open() {
+                drift.push(Drift::MissingWorktree {
+                    worktree: row.path.clone(),
+                });
+            }
+            continue;
+        }
         activity.open_pull_request |= row.has_open_pull_request();
+        let path = workspace.root.join(&row.path);
+        if plan.is_open() {
+            if let Some(pr) = row.pull_request.as_deref()
+                && pr.split_whitespace().nth(1) == Some("MERGED")
+            {
+                drift.push(Drift::MergedButOpen {
+                    worktree: row.path.clone(),
+                    pull_request: pr.split_whitespace().next().unwrap_or(pr).to_owned(),
+                });
+            }
+        } else if let Ok(commits) = git::unpushed_commits(&path)
+            && commits > 0
+        {
+            drift.push(Drift::UnpushedWork {
+                worktree: row.path.clone(),
+                commits,
+            });
+        }
         let default = defaults
             .entry(row.repo.clone())
             .or_insert_with(|| git::default_branch(&workspace.repo_dir(&row.repo)).ok());
         let Some(default) = default else {
             continue;
         };
-        let dates = git::commit_dates(
-            &workspace.root.join(&row.path),
-            &format!("origin/{default}..HEAD"),
-        )
-        .unwrap_or_default();
+        let dates =
+            git::commit_dates(&path, &format!("origin/{default}..HEAD")).unwrap_or_default();
+        // Dates are days, so a commit on the day of the last entry counts as logged.
+        let unlogged = dates
+            .iter()
+            .filter(|date| last_logged.is_none_or(|last| date.as_str() > last))
+            .count();
+        if plan.is_open() && unlogged > 0 {
+            drift.push(Drift::UnloggedCommits {
+                worktree: row.path.clone(),
+                commits: unlogged,
+            });
+        }
         if let Some(newest) = dates.into_iter().max() {
             activity.last_commit = activity.last_commit.max(Some(newest));
         }
     }
-    activity
+    if plan.is_open() {
+        for entry in plan.meta.repos.iter().flatten() {
+            let Some(worktree) = entry.worktree.as_deref().map(|w| w.trim_end_matches('/')) else {
+                continue;
+            };
+            // The template's placeholder, or a path that a worktree row has.
+            if worktree.is_empty()
+                || worktree.contains('<')
+                || rows.iter().any(|row| row.path == worktree)
+            {
+                continue;
+            }
+            drift.push(Drift::MissingWorktree {
+                worktree: worktree.to_owned(),
+            });
+        }
+    }
+    (activity, drift)
 }
 
 #[cfg(test)]

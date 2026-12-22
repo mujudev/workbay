@@ -220,6 +220,26 @@ pub fn user_name(dir: &Path) -> Option<String> {
 }
 
 /// Whether git tracks `path` (relative to `dir`, the top of a checkout).
+/// Paths under `pathspec` with uncommitted changes (untracked ones included), relative to
+/// the repo root. Empty when `dir` isn't a git repo.
+pub fn changed_paths(dir: &Path, pathspec: &str) -> Vec<String> {
+    process::output(git(dir).args([
+        "status",
+        "--porcelain",
+        "--no-renames",
+        "--untracked-files=all",
+        "--",
+        pathspec,
+    ]))
+    .map(|text| {
+        text.lines()
+            .filter_map(|line| line.get(3..))
+            .map(|path| path.trim_matches('"').to_owned())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 pub fn is_tracked(dir: &Path, path: &str) -> bool {
     process::output(git(dir).args(["ls-files", "--", path])).is_ok_and(|out| !out.is_empty())
 }

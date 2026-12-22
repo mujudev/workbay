@@ -476,6 +476,16 @@ pub enum PlanCommand {
         #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
         author: Option<String>,
     },
+    /// Check where plans and git disagree, and say how to fix each one.
+    ///
+    /// Looks for commits newer than a plan's last progress log entry, done plans with
+    /// work on no remote, plans naming worktrees that don't exist, plan edits not
+    /// committed to the workspace, and worktrees no plan claims. Offline. Exits 1 when it
+    /// finds any, so scripts and agent hooks can act on it.
+    Check {
+        /// Only this plan (default: every plan, and worktrees no plan claims).
+        plan: Option<String>,
+    },
 }
 
 #[derive(Debug, Args)]

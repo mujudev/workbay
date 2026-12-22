@@ -7,13 +7,14 @@ use std::{env, fs};
 
 use anyhow::Result;
 
+use crate::commands::status::{self, Network};
 use crate::commands::{external, skill};
-use crate::config::Config;
+use crate::config::{Config, PlansConfig};
 use crate::state::State;
 use crate::template::Template;
 use crate::ui::Check;
 use crate::workspace::Workspace;
-use crate::{config, git, github, plans, shell, state, ui, workspace};
+use crate::{config, git, github, plan_state, plans, shell, state, ui, workspace, worktree_files};
 
 const MIN_GIT: (u32, u32) = (2, 17);
 
@@ -259,18 +260,16 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>) 
             format_args!("not cloned: {}; run `wb sync`", missing.join(", ")),
         );
     }
-    match plans::load_all(&workspace.root) {
-        Ok(plans) => {
-            for plan in plans {
-                if let Some(problem) = plan.problem {
-                    report.check(
-                        Check::Warn,
-                        format_args!("notes/plans/{}: {problem}", plan.file_name),
-                    );
-                }
-            }
+    plan_checks(report, &workspace, config);
+    if let Some(config) = config
+        && let Ok(renderer) = worktree_files::Renderer::for_workspace(&workspace, config)
+    {
+        for (worktree, file) in worktree_files::missing(&workspace, &renderer) {
+            report.check(
+                Check::Warn,
+                format_args!("{worktree} is missing {file}; `wb upgrade` adds it"),
+            );
         }
-        Err(err) => report.check(Check::Warn, format_args!("couldn't read plans: {err:#}")),
     }
     if config.is_none() {
         report.check(
@@ -301,5 +300,50 @@ fn procedures(report: &mut Report, root: &Path) {
                 ),
             );
         }
+    }
+}
+
+/// Where plans and git disagree (`wb plan check`), as warnings.
+fn drift(
+    report: &mut Report,
+    workspace: &Workspace,
+    plans: &[plans::Plan],
+    config: Option<&Config>,
+) {
+    let Ok(rows) = status::collect(workspace, Network::Offline) else {
+        return;
+    };
+    let idle_days = config.map_or(PlansConfig::default().idle_days, |c| c.plans.idle_days);
+    let (views, unclaimed) = plan_state::by_plan(workspace, plans, &rows, idle_days);
+    for finding in plan_state::findings(&views, &unclaimed) {
+        report.check(Check::Warn, finding);
+    }
+}
+
+/// Plans that don't parse, log lines that aren't entries, and drift.
+fn plan_checks(report: &mut Report, workspace: &Workspace, config: Option<&Config>) {
+    match plans::load_all(&workspace.root) {
+        Ok(plans) => {
+            for plan in &plans {
+                if let Some(problem) = &plan.problem {
+                    report.check(
+                        Check::Warn,
+                        format_args!("notes/plans/{}: {problem}", plan.file_name),
+                    );
+                }
+                for line in &plan.bad_log_lines {
+                    report.check(
+                        Check::Warn,
+                        format_args!(
+                            "notes/plans/{}: this Progress log line isn't a log entry \
+                             (`- YYYY-MM-DD (author): text`): {line}",
+                            plan.file_name
+                        ),
+                    );
+                }
+            }
+            drift(report, workspace, &plans, config);
+        }
+        Err(err) => report.check(Check::Warn, format_args!("couldn't read plans: {err:#}")),
     }
 }

@@ -107,6 +107,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
 | `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |
 | `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans (`--all`, `--json`). |
+| `wb plan check [<plan>]` | Where plans and git disagree: unlogged commits, unsaved plan edits, worktrees no plan claims, and more. Exits 1 if it finds any. |
 | `wb plan note <plan> "<text>"`, `wb plan show <plan>` | Log progress in a plan, with a date and author; show its status, worktrees, open steps, and latest entries (`--json`). |
 | `wb plan done <plan>` | Mark a plan done (`--abandoned`), log it, and run your hooks. |
 | `wb clean` | Remove worktrees whose plan is done or whose branch is merged, keeping any with work that would be lost. `--dry-run`, `--offline`. |

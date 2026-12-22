@@ -35,6 +35,7 @@ A plan argument is its file name or the slug after the date (`fix-login`).
 | Command | What it does |
 |---|---|
 | `wb repo add <url> --why "<reason>"` | Clone a repo into repos/ and record it in workbay.toml |
+| `wb plan check [<plan>]` | Where plans and git disagree (unlogged commits, unsaved plan edits, unclaimed worktrees, ...), with the fix for each; exits 1 if any |
 | `wb status --by-plan --json` | Each plan's state (`waiting_on_you`, `ready_for_review`, `blocked`, `idle`, `active`, `draft`) and worktrees, most urgent first |
 | `wb repo ls --json`, `wb wt ls --json`, `wb plan ls --json` | List repos, worktrees, or open plans (`--all` for every plan) |
 | `wb plan show <plan> --json` | A plan's frontmatter, open steps, and whole progress log |

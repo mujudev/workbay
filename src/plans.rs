@@ -35,6 +35,9 @@ pub struct Plan {
     pub open_steps: Vec<String>,
     /// Entries in the Progress log section, oldest first.
     pub log: Vec<LogEntry>,
+    /// List items in the Progress log section that aren't entries (a missing or wrong
+    /// date, say), which would otherwise be skipped without a word.
+    pub bad_log_lines: Vec<String>,
 }
 
 /// Plan frontmatter. Every field is optional so a half-written plan still loads.
@@ -260,7 +263,25 @@ pub fn parse(file_name: String, text: &str) -> Plan {
         problem,
         open_steps: open_steps(body),
         log: log_entries(body),
+        bad_log_lines: bad_log_lines(body),
     }
+}
+
+/// Letters, digits, `-`, `_`, and `.`, starting with a letter or digit: a plan name that's
+/// safe to put in a shell command unquoted. Plan names are untrusted (a workspace can be
+/// someone else's repo), so suggested commands only include plain ones.
+pub fn is_plain_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// The plan's name for commands like `wb plan note <name>`: its file stem when that's
+/// plain, else a `<plan>` placeholder.
+pub fn command_name(plan: &Plan) -> &str {
+    let stem = plan.file_name.trim_end_matches(".md");
+    if is_plain_name(stem) { stem } else { "<plan>" }
 }
 
 /// The lines of the `## heading` section (not including the heading), matched
@@ -291,6 +312,16 @@ fn open_steps(body: &str) -> Vec<String> {
         .filter_map(|line| line.trim_start().strip_prefix("- [ ]"))
         .map(|step| step.trim().to_owned())
         .filter(|step| !step.is_empty())
+        .collect()
+}
+
+fn bad_log_lines(body: &str) -> Vec<String> {
+    section(body, LOG_HEADING)
+        .unwrap_or_default()
+        .iter()
+        .filter(|line| line.starts_with("- ") || line.starts_with("* "))
+        .filter(|line| parse_entry(line).is_none())
+        .map(|line| line.trim_end().to_owned())
         .collect()
 }
 
@@ -335,6 +366,7 @@ fn parse_entry(line: &str) -> Option<LogEntry> {
     })
 }
 
+/// A real YYYY-MM-DD date (not 2026-02-31).
 fn is_date(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() == 10
@@ -342,6 +374,7 @@ fn is_date(text: &str) -> bool {
             4 | 7 => *b == b'-',
             _ => b.is_ascii_digit(),
         })
+        && text.parse::<jiff::civil::Date>().is_ok()
 }
 
 /// Appends `entry` to the end of the Progress log section, creating the section at the
@@ -797,7 +830,7 @@ Body.
         );
         let text = text.replace(
             "- 2026-02-03: Plan created.",
-            "- 2026-02-03: Plan created.\n- 2026-02-04 (claude): Fixed it.\n  Two lines.\n\nNot an entry.",
+            "- 2026-02-03: Plan created.\n- 2026-02-04 (claude): Fixed it.\n  Two lines.\n\nNot an entry.\n- Feb 5: a list item without a date\n- 2026-02-31: an impossible date",
         );
         let plan = plan(&text);
         assert_eq!(plan.open_steps, vec!["Next step", "Later"]);
@@ -814,6 +847,14 @@ Body.
                     author: Some("claude".to_owned()),
                     text: "Fixed it.\nTwo lines.".to_owned(),
                 },
+            ]
+        );
+        // Prose is fine; list items that look like entries but aren't get reported.
+        assert_eq!(
+            plan.bad_log_lines,
+            vec![
+                "- Feb 5: a list item without a date",
+                "- 2026-02-31: an impossible date"
             ]
         );
     }

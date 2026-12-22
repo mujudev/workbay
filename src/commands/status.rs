@@ -79,6 +79,7 @@ struct PlanJson<'a> {
     updated: Option<&'a str>,
     last_activity: Option<&'a str>,
     worktrees: &'a [&'a Row],
+    drift: &'a [plan_state::Drift],
 }
 
 #[derive(Serialize)]
@@ -104,6 +105,7 @@ fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
                 updated: view.plan.meta.updated.as_deref(),
                 last_activity: view.last_activity.as_deref(),
                 worktrees: &view.rows,
+                drift: &view.drift,
             })
             .collect();
         return json::print(&ByPlanJson {
@@ -115,6 +117,13 @@ fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
         ui::note("no open plans (start one with `wb plan new \"<title>\"`)");
     } else {
         anstream::print!("{}", plan_table(&views));
+    }
+    let findings = plan_state::findings(&views, &[]);
+    if !findings.is_empty() {
+        println!("\nDrift (plans that don't match git):");
+        for finding in findings {
+            println!("- {finding}");
+        }
     }
     if !unclaimed.is_empty() {
         let rows: Vec<Row> = unclaimed.into_iter().cloned().collect();
