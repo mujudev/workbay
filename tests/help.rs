@@ -5,52 +5,34 @@ mod support;
 
 use support::Env;
 
-const COMMANDS: &[&[&str]] = &[
-    &[],
-    &["init"],
-    &["upgrade"],
-    &["status"],
-    &["brief"],
-    &["sync"],
-    &["repo", "add"],
-    &["repo", "ls"],
-    &["repo", "rm"],
-    &["worktree", "new"],
-    &["worktree", "rm"],
-    &["worktree", "ls"],
-    &["plan", "new"],
-    &["plan", "ls"],
-    &["plan", "show"],
-    &["plan", "note"],
-    &["plan", "done"],
-    &["clean"],
-    &["backup"],
-    &["cd"],
-    &["root"],
-    &["config", "path"],
-    &["config", "show"],
-    &["config", "edit"],
-    &["config", "init"],
-    &["template"],
-    &["template", "show"],
-    &["template", "new"],
-    &["template", "eject"],
-    &["doctor"],
-    &["skill", "show"],
-    &["skill", "install"],
-    &["completions"],
-    &["shell-init"],
-    &["help"],
-];
+/// Every command: the headings of `wb help --all`, each command group (like `wb repo`)
+/// before its first subcommand, and `wb help`. Derived, so a new command can't be missed.
+fn commands(env: &Env) -> Vec<Vec<String>> {
+    let mut commands: Vec<Vec<String>> = Vec::new();
+    for line in env.stdout(&env.path(), &["help", "--all"]).lines() {
+        let Some(command) = line.strip_prefix("## wb") else {
+            continue;
+        };
+        let words: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
+        if words.len() == 2 && !commands.contains(&words[..1].to_vec()) {
+            commands.push(words[..1].to_vec());
+        }
+        commands.push(words);
+    }
+    commands.push(vec!["help".to_owned()]);
+    commands
+}
 
 #[test]
 fn help_text() {
     let env = Env::new();
+    let commands = commands(&env);
+    assert!(commands.len() > 30, "{commands:?}");
     let mut all = String::new();
-    for command in COMMANDS {
+    for command in &commands {
         let output = env
             .wb(&env.path())
-            .args(*command)
+            .args(command)
             .arg("--help")
             .output()
             .unwrap();

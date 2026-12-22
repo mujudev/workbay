@@ -4,29 +4,15 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use support::{Env, read};
 
-/// A workspace with `app` cloned from `upstream`. Returns the workspace root.
-fn workspace_with_repo(env: &Env, init_args: &[&str], upstream: &Path) -> PathBuf {
-    let mut args = vec!["init", "demo"];
-    args.extend(init_args);
-    env.wb(&env.path()).args(&args).assert().success();
-    let root = env.path().join("demo");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap(), "--name", "app"])
-        .assert()
-        .success();
-    root
-}
-
 #[test]
 fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     env.wb(&root)
         .args(["worktree", "new", "app", "fix-login"])
         .assert()
@@ -35,13 +21,18 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
     let worktree = root.join("worktrees/app/fix-login");
 
     let pointer = read(&worktree.join("CLAUDE.local.md"));
-    assert!(
-        pointer.contains(&format!("{}/AGENTS.md", root.display()))
-            && pointer.contains("wb brief")
-            && pointer.contains("tester/fix-login")
-            && !pointer.contains('@'),
-        "{pointer}"
-    );
+    for expected in [
+        format!("{}/AGENTS.md", root.display()),
+        "wb brief".to_owned(),
+        "tester/fix-login".to_owned(),
+    ] {
+        assert!(
+            pointer.contains(&expected),
+            "no {expected:?} in:\n{pointer}"
+        );
+    }
+    // An `@` import outside the project needs approval in Claude Code.
+    assert!(!pointer.contains('@'), "{pointer}");
     let settings: serde_json::Value =
         serde_json::from_str(&read(&worktree.join(".claude/settings.local.json"))).unwrap();
     assert_eq!(settings["env"]["WORKBAY_AUTHOR"], "claude");
@@ -53,19 +44,12 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
     // The files are hidden from the repo: nothing to commit, nothing that blocks removal.
     assert_eq!(env.git(&worktree, &["status", "--porcelain"]), "");
     let exclude = read(&root.join("repos/app/.git/info/exclude"));
+    assert!(exclude.contains("/CLAUDE.local.md\n"), "{exclude}");
     assert!(
-        exclude.contains("/CLAUDE.local.md\n")
-            && exclude.contains("/.claude/settings.local.json\n"),
+        exclude.contains("/.claude/settings.local.json\n"),
         "{exclude}"
     );
-    let rows: serde_json::Value = serde_json::from_slice(
-        &env.wb(&root)
-            .args(["status", "--json", "--offline"])
-            .output()
-            .unwrap()
-            .stdout,
-    )
-    .unwrap();
+    let rows = env.json(&root, &["status", "--json", "--offline"]);
     assert_eq!(rows[1]["changes"], 0, "{rows}");
     env.wb(&root)
         .args(["worktree", "rm", "app", "fix-login"])
@@ -83,7 +67,7 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
 #[test]
 fn without_the_claude_layer_worktrees_get_no_files() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &["--without", "claude"], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &["--without", "claude"]);
     env.wb(&root)
         .args(["worktree", "new", "app", "topic"])
         .assert()
@@ -104,7 +88,7 @@ fn a_file_the_repo_tracks_is_never_overwritten() {
     env.git(&source, &["add", "CLAUDE.local.md"]);
     env.git(&source, &["commit", "-qm", "local"]);
     env.git(&source, &["push", "-q", upstream.to_str().unwrap(), "main"]);
-    let root = workspace_with_repo(&env, &[], &upstream);
+    let root = env.workspace_with_repo(&upstream, &[]);
 
     env.wb(&root)
         .args(["worktree", "new", "app", "topic"])
@@ -122,7 +106,7 @@ fn a_file_the_repo_tracks_is_never_overwritten() {
 #[test]
 fn upgrade_adds_worktree_files_to_existing_worktrees() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     env.wb(&root)
         .args(["worktree", "new", "app", "topic"])
         .assert()
@@ -164,10 +148,9 @@ fn custom_templates_add_worktree_files_with_worktree_variables() {
         "{{ name }}: {{ repo }} on {{ branch }} at {{ worktree }}\n",
     )
     .unwrap();
-    let root = workspace_with_repo(
-        &env,
-        &["--template", "mine", "--without", "claude"],
+    let root = env.workspace_with_repo(
         &env.upstream("app"),
+        &["--template", "mine", "--without", "claude"],
     );
     env.wb(&root)
         .args(["worktree", "new", "app", "topic"])
@@ -201,7 +184,7 @@ fn worktree_files_never_go_through_symlinks() {
     env.git(&source, &["add", ".claude"]);
     env.git(&source, &["commit", "-qm", "link"]);
     env.git(&source, &["push", "-q", upstream.to_str().unwrap(), "main"]);
-    let root = workspace_with_repo(&env, &[], &upstream);
+    let root = env.workspace_with_repo(&upstream, &[]);
 
     env.wb(&root)
         .args(["worktree", "new", "app", "topic"])
@@ -223,7 +206,7 @@ fn upgrade_keeps_what_tools_and_people_changed_in_worktree_files() {
         "description = \"mine\"\nextends = \"default\"\n",
     )
     .unwrap();
-    let root = workspace_with_repo(&env, &["--template", "mine"], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &["--template", "mine"]);
     for name in ["edited", "untouched"] {
         env.wb(&root)
             .args(["worktree", "new", "app", name])
@@ -276,12 +259,8 @@ fn upgrade_keeps_what_tools_and_people_changed_in_worktree_files() {
 #[test]
 fn a_copied_settings_file_is_merged_not_replaced() {
     let env = Env::new();
-    fs::write(
-        env.config_dir().join("config.toml"),
-        "[worktree]\ncopy = [\"settings.local.json\"]\n",
-    )
-    .unwrap();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    env.write_config("[worktree]\ncopy = [\"settings.local.json\"]\n");
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     // The first worktree hides .claude/settings.local.json in the clone, so it's copied.
     env.wb(&root)
         .args(["worktree", "new", "app", "first"])
@@ -313,7 +292,7 @@ fn a_copied_settings_file_is_merged_not_replaced() {
 #[test]
 fn upgrade_leaves_worktrees_outside_the_workspace_alone() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     let outside = env.path().join("scratch");
     env.git(
         &root.join("repos/app"),
@@ -338,7 +317,7 @@ fn upgrade_leaves_worktrees_outside_the_workspace_alone() {
 #[test]
 fn worktree_files_keep_the_rest_of_the_exclude_file() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     // Not UTF-8: a Latin-1 comment.
     let original: &[u8] = b"# r\xe9sum\xe9\n/secret\n";
     let exclude = root.join("repos/app/.git/info/exclude");
@@ -358,7 +337,7 @@ fn worktree_files_keep_the_rest_of_the_exclude_file() {
 #[test]
 fn upgrade_warns_about_a_clone_it_cant_read_and_carries_on() {
     let env = Env::new();
-    let root = workspace_with_repo(&env, &[], &env.upstream("app"));
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     env.wb(&root)
         .args([
             "repo",

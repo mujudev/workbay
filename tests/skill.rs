@@ -14,12 +14,7 @@ fn repo_skill() -> String {
 }
 
 fn help_all(env: &Env) -> String {
-    let output = env
-        .wb(&env.path())
-        .args(["help", "--all"])
-        .output()
-        .unwrap();
-    String::from_utf8(output.stdout).unwrap()
+    env.stdout(&env.path(), &["help", "--all"])
 }
 
 #[test]
@@ -100,7 +95,6 @@ fn install_project_writes_into_the_current_directory() {
     assert!(!env.path().join("home/.claude").exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn install_project_refuses_a_symlink() {
     let env = Env::new();

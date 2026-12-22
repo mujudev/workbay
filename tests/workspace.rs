@@ -54,10 +54,8 @@ fn init_without_the_claude_layer_is_agent_neutral() {
     assert!(!root.join("CLAUDE.md").exists());
     assert!(!root.join(".claude").exists());
     let agents = read(&root.join("AGENTS.md"));
-    assert!(
-        !agents.contains(".claude") && !agents.contains("/catchup"),
-        "{agents}"
-    );
+    assert!(!agents.contains(".claude"), "{agents}");
+    assert!(!agents.contains("/catchup"), "{agents}");
     assert!(read(&root.join("workbay.toml")).contains("layers = []"));
 }
 
@@ -183,14 +181,16 @@ fn upgrade_applies_template_changes_and_keeps_workspace_edits() {
         .stdout(contains("review    AGENTS.md"));
     assert_eq!(read(&root.join("CLAUDE.md")), "@AGENTS.md\n");
     let settings = read(&root.join(".claude/settings.json"));
-    assert!(
-        settings.contains("Bash(just *)") && settings.contains("Bash(mytool *)"),
-        "{settings}"
-    );
+    assert!(settings.contains("Bash(just *)"), "{settings}");
+    assert!(settings.contains("Bash(mytool *)"), "{settings}");
     let agents = read(&root.join("AGENTS.md"));
     assert!(
-        agents.contains("Linear") && !agents.contains(helper_line),
-        "owned file was rewritten"
+        agents.contains("Linear"),
+        "lost the workspace's edit:\n{agents}"
+    );
+    assert!(
+        !agents.contains(helper_line),
+        "applied a template change to an owned file:\n{agents}"
     );
     let diff = read(&root.join(".workbay/upgrade.diff"));
     assert!(
@@ -319,7 +319,7 @@ fn config_init_show_and_validation() {
         .assert()
         .failure()
         .stderr(contains("--force"));
-    fs::write(env.config_dir().join("config.toml"), "not_a_setting = 1\n").unwrap();
+    env.write_config("not_a_setting = 1\n");
     env.wb(&env.path())
         .args(["init", "demo"])
         .assert()
@@ -331,11 +331,7 @@ fn config_init_show_and_validation() {
 #[test]
 fn post_init_hooks_run_in_the_new_workspace() {
     let env = Env::new();
-    fs::write(
-        env.config_dir().join("config.toml"),
-        "[hooks]\npost_init = [\"echo \\\"$WORKBAY_NAME\\\" > hook-ran.txt\"]\n",
-    )
-    .unwrap();
+    env.write_config("[hooks]\npost_init = [\"echo \\\"$WORKBAY_NAME\\\" > hook-ran.txt\"]\n");
     let root = env.workspace("demo");
     assert_eq!(read(&root.join("hook-ran.txt")), "demo\n");
 }

@@ -2,7 +2,6 @@
 
 mod support;
 
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,30 +12,13 @@ use support::{Env, read};
 /// A workspace with `app` cloned and a plan titled `title`. Returns the root and the
 /// plan's path.
 fn workspace_with_plan(env: &Env, title: &str) -> (PathBuf, PathBuf) {
-    let root = env.workspace("demo");
-    let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
     let plan = new_plan(env, &root, title);
     (root, plan)
 }
 
 fn new_plan(env: &Env, root: &Path, title: &str) -> PathBuf {
-    let output = env.wb(root).args(["plan", "new", title]).output().unwrap();
-    assert!(output.status.success());
-    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-}
-
-fn json(env: &Env, root: &Path, args: &[&str]) -> serde_json::Value {
-    let output = env.wb(root).args(args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "wb {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
+    PathBuf::from(env.stdout(root, &["plan", "new", title]).trim())
 }
 
 /// Commits a new file in `dir`, with an author date of `date` if given.
@@ -47,10 +29,6 @@ fn commit(env: &Env, dir: &Path, name: &str, date: Option<&str>) {
         Some(date) => env.git(dir, &["commit", "-qm", name, "--date", date]),
         None => env.git(dir, &["commit", "-qm", name]),
     };
-}
-
-fn write_config(env: &Env, text: &str) {
-    fs::write(env.config_dir().join("config.toml"), text).unwrap();
 }
 
 #[test]
@@ -83,15 +61,16 @@ fn notes_go_to_the_progress_log_with_an_author() {
 
     let text = read(&plan);
     let log = text.split("## Progress log").nth(1).unwrap();
-    assert!(
-        log.contains(": Plan created.\n- ")
-            && log.contains(" (claude): Found the bug\n")
-            && log.contains(" (codex): Fixed it\n  next: tests\n")
-            && log.contains(" (Test): Reviewed\n\n## Open questions"),
-        "{log}"
-    );
+    for entry in [
+        ": Plan created.\n- ",
+        " (claude): Found the bug\n",
+        " (codex): Fixed it\n  next: tests\n",
+        " (Test): Reviewed\n\n## Open questions",
+    ] {
+        assert!(log.contains(entry), "no {entry:?} in:\n{log}");
+    }
 
-    let shown = json(&env, &root, &["plan", "show", "fix-login", "--json"]);
+    let shown = env.json(&root, &["plan", "show", "fix-login", "--json"]);
     let entries = shown["log"].as_array().unwrap();
     assert_eq!(entries.len(), 4);
     assert_eq!(entries[1]["author"], "claude");
@@ -111,7 +90,13 @@ fn notes_go_to_the_progress_log_with_an_author() {
                 .and(contains("(Test): Reviewed"))
                 .and(contains("Found the bug").not()),
         );
+}
 
+#[test]
+fn notes_refuse_empty_text_and_unknown_plans() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let before = read(&plan);
     env.wb(&root)
         .args(["plan", "note", "fix-login", "  "])
         .assert()
@@ -122,6 +107,7 @@ fn notes_go_to_the_progress_log_with_an_author() {
         .assert()
         .failure()
         .stderr(contains("no plan matches 'nope'"));
+    assert_eq!(read(&plan), before);
 }
 
 #[test]
@@ -129,13 +115,10 @@ fn plan_done_logs_runs_hooks_and_reminds_about_the_outcome() {
     let env = Env::new();
     let (root, plan) = workspace_with_plan(&env, "Fix login");
     let hook_log = env.path().join("hook.log");
-    write_config(
-        &env,
-        &format!(
-            "[hooks]\npost_plan_done = [\"echo \\\"$WORKBAY_PLAN $WORKBAY_PLAN_STATUS\\\" > {}\"]\n",
-            hook_log.display()
-        ),
-    );
+    env.write_config(&format!(
+        "[hooks]\npost_plan_done = [\"echo \\\"$WORKBAY_PLAN $WORKBAY_PLAN_STATUS\\\" > {}\"]\n",
+        hook_log.display()
+    ));
 
     env.wb(&root)
         .args(["plan", "done", "fix-login", "--note", "Shipped in #4"])
@@ -190,7 +173,7 @@ fn worktree_new_records_the_worktree_in_its_plan() {
         ),
         "{text}"
     );
-    let rows = json(&env, &root, &["status", "--json", "--offline"]);
+    let rows = env.json(&root, &["status", "--json", "--offline"]);
     assert!(
         rows[1]["plan"]
             .as_str()
@@ -204,7 +187,7 @@ fn worktree_new_records_the_worktree_in_its_plan() {
         .args(["wt", "new", "app", "fix-login-2", "--plan", "fix-login"])
         .assert()
         .success();
-    let repos = json(&env, &root, &["plan", "show", "fix-login", "--json"])["repos"].clone();
+    let repos = env.json(&root, &["plan", "show", "fix-login", "--json"])["repos"].clone();
     assert_eq!(repos.as_array().unwrap().len(), 2, "{repos}");
     env.wb(&root)
         .args(["worktree", "new", "app", "other", "--plan", "nope"])
@@ -220,13 +203,10 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
     let (root, _) = workspace_with_plan(&env, "Fix login");
     new_plan(&env, &root, "Spike");
     let hook_log = env.path().join("hook.log");
-    write_config(
-        &env,
-        &format!(
-            "[hooks]\npost_clean = [\"printf '%s' \\\"$WORKBAY_REMOVED\\\" > {}\"]\n",
-            hook_log.display()
-        ),
-    );
+    env.write_config(&format!(
+        "[hooks]\npost_clean = [\"printf '%s' \\\"$WORKBAY_REMOVED\\\" > {}\"]\n",
+        hook_log.display()
+    ));
     let new = |branch: &str, plan: Option<&str>| {
         let mut args = vec!["worktree", "new", "app", branch];
         if let Some(plan) = plan {
@@ -298,8 +278,6 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
 
 #[test]
 fn clean_trusts_a_merged_pull_request_only_for_the_worktrees_commits() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let env = Env::new();
     let (root, _) = workspace_with_plan(&env, "Unused");
     let names = ["squashed", "behind", "moved", "reused"];
@@ -334,35 +312,12 @@ fn clean_trusts_a_merged_pull_request_only_for_the_worktrees_commits() {
     env.git(&dir("reused"), &["push", "-q", "-u", "origin", "HEAD"]);
     let reused_pr = "1".repeat(40);
 
-    let gh = env.path().join("fake-gh");
-    let mut cases = String::new();
-    for (name, pr, sha) in [
-        ("squashed", 8, &squashed_pr),
-        ("behind", 9, &behind_pr),
-        ("moved", 10, &moved_pr),
-        ("reused", 11, &reused_pr),
-    ] {
-        let _ = writeln!(
-            cases,
-            "    b[0-9]*=tester/{name}) echo \"${{arg%%=*}} #{pr} MERGED {sha}\" ;;"
-        );
-    }
-    fs::write(
-        &gh,
-        format!(
-            "#!/bin/sh\n\
-             [ \"$1\" = --version ] && exit 0\n\
-             [ \"$1 $2\" = \"api graphql\" ] || exit 1\n\
-             for arg in \"$@\"; do\n\
-               case \"$arg\" in\n\
-             {cases}\
-                 b[0-9]*=*) echo \"${{arg%%=*}} -\" ;;\n\
-               esac\n\
-             done\n"
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = env.fake_gh(&[
+        ("tester/squashed", &format!("#8 MERGED {squashed_pr}")),
+        ("tester/behind", &format!("#9 MERGED {behind_pr}")),
+        ("tester/moved", &format!("#10 MERGED {moved_pr}")),
+        ("tester/reused", &format!("#11 MERGED {reused_pr}")),
+    ]);
 
     env.wb(&root)
         .arg("clean")

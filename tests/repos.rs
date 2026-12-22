@@ -42,10 +42,8 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
     let env = Env::new();
     let root = workspace_with_worktree(&env);
     let manifest = read(&root.join("workbay.toml"));
-    assert!(
-        manifest.contains("name = \"app\"") && manifest.contains("why = \"the product\""),
-        "{manifest}"
-    );
+    assert!(manifest.contains("name = \"app\""), "{manifest}");
+    assert!(manifest.contains("why = \"the product\""), "{manifest}");
     let worktree = root.join("worktrees/app/fix-login");
     assert_eq!(
         env.git(&worktree, &["branch", "--show-current"]).trim(),
@@ -62,15 +60,8 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
         .assert()
         .success()
         .stdout(contains("tester/fix-login"));
-    let output = env
-        .wb(&root)
-        .args(["worktree", "ls", "--json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
-        rows,
+        env.json(&root, &["worktree", "ls", "--json"]),
         serde_json::json!([{
             "repo": "app",
             "branch": "tester/fix-login",
@@ -84,24 +75,14 @@ fn new_worktrees_get_the_prefix_and_ignored_env_files() {
 fn status_and_brief_show_which_plan_owns_a_worktree() {
     let env = Env::new();
     let root = workspace_with_worktree(&env);
-    env.wb(&root)
-        .args(["plan", "new", "Fix login"])
-        .assert()
-        .success();
-    let plan_path = fs::read_dir(root.join("notes/plans"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.to_string_lossy().ends_with("fix-login.md"))
-        .unwrap();
+    let plan_path = PathBuf::from(env.stdout(&root, &["plan", "new", "Fix login"]).trim());
     let plan = read(&plan_path).replace(
         "worktree: worktrees/<repo>/<topic>",
         "worktree: worktrees/app/fix-login",
     );
     fs::write(&plan_path, plan).unwrap();
 
-    let output = env.wb(&root).args(["status", "--json"]).output().unwrap();
-    assert!(output.status.success());
-    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rows = env.json(&root, &["status", "--json"]);
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["main_clone"], true);
@@ -175,12 +156,8 @@ fn removing_worktrees_and_repos_refuses_to_lose_work() {
 #[test]
 fn existing_remote_branches_are_tracked_without_a_prefix() {
     let env = Env::new();
-    let root = env.workspace("demo");
     let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&upstream, &[]);
     env.wb(&root)
         .args(["worktree", "new", "app", "feature/x"])
         .assert()
@@ -206,17 +183,11 @@ fn existing_remote_branches_are_tracked_without_a_prefix() {
 #[test]
 fn worktree_install_commands_follow_config_and_flags() {
     let env = Env::new();
-    fs::write(
-        env.config_dir().join("config.toml"),
+    env.write_config(
         "[worktree]\ninstall_commands = [{ lockfile = \"README.md\", run = \"echo installed > installed.txt\" }]\n",
-    )
-    .unwrap();
-    let root = env.workspace("demo");
+    );
     let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&upstream, &[]);
 
     env.wb(&root)
         .args(["worktree", "new", "app", "one"])
@@ -240,12 +211,8 @@ fn worktree_install_commands_follow_config_and_flags() {
 #[test]
 fn pr_worktrees_need_gh() {
     let env = Env::new();
-    let root = env.workspace("demo");
     let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&upstream, &[]);
     env.wb(&root)
         .args(["worktree", "new", "app", "--pr", "7"])
         .assert()
@@ -256,12 +223,8 @@ fn pr_worktrees_need_gh() {
 #[test]
 fn sync_clones_missing_repos_and_reports_unknown_ones() {
     let env = Env::new();
-    let root = env.workspace("demo");
     let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&upstream, &[]);
     fs::remove_dir_all(root.join("repos/app")).unwrap();
     env.git(
         &root.join("repos"),
@@ -351,17 +314,23 @@ fn sync_refuses_unsafe_manifest_entries() {
 fn plans_are_created_from_the_template_and_listed() {
     let env = Env::new();
     let root = env.workspace("demo");
-    env.wb(&root)
-        .args([
-            "plan",
-            "new",
-            "Ship the thing!",
-            "--task",
-            "https://tracker.example/T-9",
-        ])
-        .assert()
-        .success()
-        .stdout(contains("ship-the-thing.md"));
+    let path = PathBuf::from(
+        env.stdout(
+            &root,
+            &[
+                "plan",
+                "new",
+                "Ship the thing!",
+                "--task",
+                "https://tracker.example/T-9",
+            ],
+        )
+        .trim(),
+    );
+    assert!(
+        path.to_string_lossy().ends_with("-ship-the-thing.md"),
+        "{path:?}"
+    );
     env.wb(&root)
         .args(["plan", "ls"])
         .assert()
@@ -371,22 +340,11 @@ fn plans_are_created_from_the_template_and_listed() {
                 .and(contains("draft"))
                 .and(contains("Ship the thing!")),
         );
-    let plan = fs::read_dir(root.join("notes/plans"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.to_string_lossy().ends_with("ship-the-thing.md"))
-        .unwrap();
-    let text = read(&plan);
-    assert!(text.contains("task: https://tracker.example/T-9"));
-    assert!(!text.contains("YYYY-MM-DD"));
+    let text = read(&path);
+    assert!(text.contains("task: https://tracker.example/T-9"), "{text}");
+    assert!(!text.contains("YYYY-MM-DD"), "{text}");
 
-    let output = env
-        .wb(&root)
-        .args(["plan", "ls", "--json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let plans: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let plans = env.json(&root, &["plan", "ls", "--json"]);
     let plan = &plans.as_array().unwrap()[0];
     assert!(
         plan["path"]
@@ -448,12 +406,14 @@ fn shell_init_scripts_parse() {
         assert!(output.status.success());
         let script = env.path().join(format!("init.{shell}"));
         fs::write(&script, &output.stdout).unwrap();
-        if let Ok(status) = std::process::Command::new(shell)
+        match std::process::Command::new(shell)
             .arg("-n")
             .arg(&script)
             .status()
         {
-            assert!(status.success(), "{shell} can't parse its init script");
+            Ok(status) => assert!(status.success(), "{shell} can't parse its init script"),
+            // Not a failure, but say so: the check didn't run.
+            Err(err) => eprintln!("SKIPPED: {shell} init script not checked ({shell}: {err})"),
         }
     }
     env.wb(&env.path())
@@ -472,23 +432,9 @@ fn shell_init_scripts_parse() {
 fn unknown_commands_run_plugins_from_path() {
     let env = Env::new();
     let root = env.workspace("demo");
-    let bin = env.path().join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let plugin = bin.join("wb-hello");
-    fs::write(
-        &plugin,
-        "#!/bin/sh\necho \"hello $1 from $WORKBAY_ROOT\"\nexit 3\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&plugin, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    env.script("wb-hello", "echo \"hello $1 from $WORKBAY_ROOT\"\nexit 3\n");
     env.wb(&root)
         .args(["hello", "world"])
-        .env("PATH", &path)
         .assert()
         .code(3)
         .stdout(contains(format!("hello world from {}", root.display())));
@@ -499,37 +445,17 @@ fn unknown_commands_run_plugins_from_path() {
         .stderr(contains("no `wb-nope` on your PATH"));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_example_open_plugin_finds_repos_and_worktrees() {
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     let env = Env::new();
     let root = workspace_with_worktree(&env);
-    // A fake gh that reports how it was called. `gh pr view` succeeds only when
-    // FAKE_PR_URL is set, like a branch with an open pull request.
-    let bin = env.path().join("fake-bin");
-    fs::create_dir_all(&bin).unwrap();
-    let gh = bin.join("gh");
-    fs::write(
-        &gh,
-        "#!/bin/sh\n\
-         if [ \"$1 $2\" = \"pr view\" ]; then\n\
-           [ -n \"${FAKE_PR_URL:-}\" ] || exit 1\n\
-           echo \"$FAKE_PR_URL\"; exit 0\n\
-         fi\n\
-         echo \"gh $* in $(pwd -P)\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    // `gh pr view` succeeds only when FAKE_PR_URL is set, like a branch with an open
+    // pull request.
+    env.fake_gh(&[]);
     let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
-    let path = format!(
-        "{}:{}:{}",
-        plugins.display(),
-        bin.display(),
-        std::env::var("PATH").unwrap()
-    );
+    let path = format!("{}:{}", plugins.display(), env.search_path());
     let open = |dir: &Path| {
         let mut cmd = env.wb(dir);
         cmd.arg("open").env("PATH", &path);
@@ -609,12 +535,8 @@ fn copied_env_files_never_go_through_symlinks() {
 #[test]
 fn new_worktrees_start_from_the_last_fetch_when_fetching_fails() {
     let env = Env::new();
-    let root = env.workspace("demo");
     let upstream = env.upstream("app");
-    env.wb(&root)
-        .args(["repo", "add", upstream.to_str().unwrap()])
-        .assert()
-        .success();
+    let root = env.workspace_with_repo(&upstream, &[]);
     fs::rename(&upstream, env.path().join("moved.git")).unwrap();
 
     env.wb(&root)
@@ -635,36 +557,13 @@ fn new_worktrees_start_from_the_last_fetch_when_fetching_fails() {
 
 #[test]
 fn status_looks_up_pull_requests_once_per_repo() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let env = Env::new();
     let root = workspace_with_worktree(&env);
     env.wb(&root)
         .args(["worktree", "new", "app", "other"])
         .assert()
         .success();
-    // A fake gh that answers the batched pull request query: `tester/fix-login` has an
-    // open pull request, any other branch has none.
-    let log = env.path().join("gh-calls.log");
-    let gh = env.path().join("fake-gh");
-    fs::write(
-        &gh,
-        format!(
-            "#!/bin/sh\n\
-             [ \"$1\" = --version ] && exit 0\n\
-             [ \"$1 $2\" = \"api graphql\" ] || exit 1\n\
-             echo call >> {log}\n\
-             for arg in \"$@\"; do\n\
-               case \"$arg\" in\n\
-                 b[0-9]*=tester/fix-login) echo \"${{arg%%=*}} #7 OPEN\" ;;\n\
-                 b[0-9]*=*) echo \"${{arg%%=*}} -\" ;;\n\
-               esac\n\
-             done\n",
-            log = log.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = env.fake_gh(&[("tester/fix-login", "#7 OPEN")]);
 
     let output = env
         .wb(&root)
@@ -685,5 +584,9 @@ fn status_looks_up_pull_requests_once_per_repo() {
     assert_eq!(pr("tester/fix-login"), "#7 OPEN");
     assert_eq!(pr("tester/other"), "-");
     assert_eq!(pr("main"), serde_json::Value::Null);
-    assert_eq!(read(&log).lines().count(), 1, "one gh call for the repo");
+    let queries = read(&env.gh_log())
+        .lines()
+        .filter(|call| call.starts_with("api graphql"))
+        .count();
+    assert_eq!(queries, 1, "one pull request query for the repo");
 }
