@@ -106,16 +106,21 @@ wb status
 
 `wb status` shows every main clone and worktree: its branch, uncommitted changes, commits behind and ahead of its upstream, its pull request, and the plan that owns it. It looks up pull requests with `gh`; `--offline` skips that, and `--json` prints the same data for scripts.
 
-`wb brief` prints a shorter version with the open plans, without touching the network. It's meant for the start of an agent session. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
+`wb brief` prints a shorter version with the open plans, without touching the network. It's meant for the start of an agent session. Inside a worktree, it's about the plan that owns that worktree instead: its status, open steps, latest progress log entries, and the `wb plan note` command to log with. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
 
 `wb plan ls` lists open plans; `--all` includes finished ones.
 
 ## Work with agents
 
-Start your agent in the workspace root, so it reads `AGENTS.md`. With Claude Code, `claude --agent engineer` starts the workspace's engineer agent, and two commands help between sessions:
+Start your agent in the workspace root, so it reads `AGENTS.md`. Its session procedures work with any agent:
 
-- `/catchup` reads the plans, `wb status`, and your tracker (if the Tools section names one), then briefs you and recommends a next step.
-- `/wrap` updates plans, notes, and tasks, offers to remove finished worktrees, commits the workspace changes, and pushes them if the workspace has a remote.
+- **Starting:** run `wb brief`, then read the README and your plan.
+- **Catching up:** read the plans, `wb status`, and your tracker (if the Tools section names one), then brief you and recommend a next step.
+- **Wrapping up:** update plans, notes, and tasks, offer to remove finished worktrees, commit the workspace changes, and push them if the workspace has a remote.
+
+Ask your agent to catch up or wrap up. With Claude Code, `/catchup` and `/wrap` do it, and `claude --agent engineer` starts the workspace's engineer agent.
+
+`AGENTS.md` also says who writes what in a plan. The session working in a worktree logs each commit with `wb plan note`; the plan's main session (the one you work with) keeps its status, owner, steps, and worktrees current.
 
 Inside a workspace, `AGENTS.md` teaches agents `wb`. To teach them outside one too, for example to create a workspace when you ask for one, run `wb skill install`. It installs workbay's [Agent Skill](https://agentskills.io) in `~/.claude/skills/` for Claude Code and `~/.agents/skills/` for Codex, Cursor, GitHub Copilot, Gemini CLI, and others. Agents load a skill's short description at startup and read the rest only when a task matches it. Run it again after upgrading `wb`; `wb doctor` warns when the installed skill is out of date. `wb skill install --project` installs it in the current directory instead, to commit with a repo.
 

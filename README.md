@@ -100,7 +100,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb init [name]` | Create a workspace in `./name`, or turn the current directory into one. `--template`, `--with`/`--without <layer>`, `--var key=value`, `--backup`. |
 | `wb upgrade` | Pull in template changes without losing your edits. `--dry-run`. |
 | `wb status` | Every clone and worktree: branch, uncommitted changes, ahead/behind, PR, owning plan. `--offline`, `--json`. |
-| `wb brief` | A short offline snapshot for agent session-start hooks. |
+| `wb brief` | A short offline snapshot for agent session-start hooks; in a worktree, of the plan that owns it. |
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why`. |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
@@ -145,7 +145,7 @@ See [docs/templates.md](docs/templates.md) for writing templates and [docs/upgra
 
 ## Your tools
 
-workbay doesn't integrate with any particular task tracker, wiki, notes app, or chat tool. Teams reach the same tools in different ways (an API, an MCP server, a CLI, or local files), so the default `AGENTS.md` has a Tools section for you, or your agent, to describe yours. The Claude Code `/catchup` and `/wrap` commands follow whatever that section says.
+workbay doesn't integrate with any particular task tracker, wiki, notes app, or chat tool. Teams reach the same tools in different ways (an API, an MCP server, a CLI, or local files), so the default `AGENTS.md` has a Tools section for you, or your agent, to describe yours. The catch-up and wrap-up procedures in `AGENTS.md` (`/catchup` and `/wrap` in Claude Code) follow whatever that section says.
 
 [`examples/tools/`](examples/tools/) has ready-to-paste entries for Linear, Jira, GitHub Issues, Notion, Obsidian, Confluence, Slack, and a plain Markdown task list, each for the ways you might reach it.
 

@@ -796,6 +796,24 @@ mod tests {
         assert!(agents.contains("/catchup"));
         assert!(agents.contains("`me/<topic>`"));
 
+        // The session procedures are in AGENTS.md; Claude's commands only point to them.
+        for section in ["### Starting", "### Catching up", "### Wrapping up"] {
+            assert!(agents.contains(section), "no {section} in AGENTS.md");
+        }
+        assert!(
+            agents.contains("After each commit in a worktree"),
+            "{agents}"
+        );
+        for (command, section) in [("catchup", "Catching up"), ("wrap", "Wrapping up")] {
+            let path = format!(".claude/commands/{command}.md");
+            let text = String::from_utf8(with.files[&path].clone()).unwrap();
+            assert!(text.contains(&format!("\"{section}\"")), "{text}");
+            assert!(
+                text.lines().count() < 20,
+                "{path} isn't a thin wrapper:\n{text}"
+            );
+        }
+
         let without = template.render(&[], &vars("")).unwrap();
         assert!(!without.files.contains_key("CLAUDE.md"));
         assert!(!without.files.keys().any(|p| p.starts_with(".claude/")));
@@ -805,6 +823,7 @@ mod tests {
             "neutral AGENTS.md mentions claude"
         );
         assert!(!agents.contains("New branches get the prefix"));
+        assert!(agents.contains("### Wrapping up"), "{agents}");
         let gitignore = String::from_utf8(without.files[".gitignore"].clone()).unwrap();
         assert!(!gitignore.contains(".claude"));
     }
@@ -825,7 +844,10 @@ mod tests {
             .render_worktree(&["claude".to_owned()], &vars)
             .unwrap();
         let pointer = String::from_utf8(with.files["CLAUDE.local.md"].clone()).unwrap();
-        assert!(pointer.contains("`/ws/AGENTS.md`") && pointer.contains("`me/fix`"));
+        assert!(pointer.contains("`/ws/AGENTS.md`"), "{pointer}");
+        assert!(pointer.contains("`me/fix`"), "{pointer}");
+        // The logging rule, where a worktree session reads it.
+        assert!(pointer.contains("After each commit"), "{pointer}");
         let settings: serde_json::Value =
             serde_json::from_slice(&with.files[".claude/settings.local.json"]).unwrap();
         assert_eq!(settings["env"]["WORKBAY_AUTHOR"], "claude");

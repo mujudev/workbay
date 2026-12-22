@@ -5,6 +5,7 @@ This directory is a worktree of the repo `{{ repo }}`, on branch `{{ branch }}`,
 Before anything else:
 
 1. Read `{{ workspace_root }}/AGENTS.md`. It's how we work in this workspace: plans, worktrees, logging progress, and committing. This repo's own CLAUDE.md or AGENTS.md applies on top of it for the code here.
-2. Find the plan that owns this worktree in `wb brief` (printed when the session starts) and work from it. Log progress with `wb plan note <plan> "..."`.
+2. Work from the plan that owns this worktree: `wb brief` (printed when the session starts) shows it.
+3. After each commit here, log it with `wb plan note <plan> "<what it did; what's next>"`. Leave the plan's `status`, `owner`, `waiting_on`, and steps to its main session, unless you're the only session on this plan.
 
 `wb worktree new` wrote this file from the workspace template, and `wb upgrade` updates it unless you've changed it. It isn't part of the repo: the clone's `.git/info/exclude` hides it.

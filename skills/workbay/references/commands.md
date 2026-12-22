@@ -177,9 +177,10 @@ Examples:
 ```text
 Print a short offline snapshot of the workspace, for agent session-start hooks.
 
-It lists open plans, repos and worktrees, and anything that needs attention. It's fast, never
-touches the network, and always exits 0: problems are part of its output. The Claude Code layer runs
-it when a session starts.
+It lists open plans, repos and worktrees, and anything that needs attention. Inside a worktree, it
+shows the plan that owns it instead: status, open steps, and latest progress log entries. It's fast,
+never touches the network, and always exits 0: problems are part of its output. The Claude Code
+layer runs it when a session starts.
 
 Usage: wb brief
 ```

@@ -27,22 +27,54 @@ https://github.com/mujudev/workbay/tree/main/examples/tools
 
 - **Task tracker:** none yet.
 
-## Start of a session
+## Session procedures
 
-1. Run `wb brief` for a snapshot of open plans, repos, and worktrees{% if "claude" in layers %} (Claude Code sessions get it automatically at start){% endif %}.
+Every agent follows these.{% if "claude" in layers %} In Claude Code, the user runs `/catchup` and `/wrap` (in `.claude/commands/`) for the second and third.{% endif %}
+
+
+### Starting
+
+1. Run `wb brief`{% if "claude" in layers %} (Claude Code sessions get it automatically at start){% endif %}. At the workspace root it lists open plans, repos, and worktrees; inside a worktree, it shows the plan that owns that worktree.
 2. Read README.md for goals and current status.
-3. Read the plan relevant to your task in `notes/plans/`.
+3. Read your task's plan in `notes/plans/` in full.
 4. Check `notes/references/` before searching the web for something we've already collected.
 
 `wb` runs this workspace: `wb help --all` prints every command and flag, and `wb <command> --help` explains one.
-{% if "claude" in layers %}
-
-The user runs `/catchup` for a full briefing and `/wrap` to close out a session. Both live in `.claude/commands/`.
 {% if "claude-sandbox" in layers %}
 
 Shell commands run in Claude Code's sandbox, which can't read credentials (`~/.ssh`, cloud and registry tokens). Pushing over SSH, `gh`, `wb sync`, and dev servers that load `.env` may fail there. Say why a command needs to run outside the sandbox; the user approves each such run.
 {% endif %}
-{% endif %}
+
+### Catching up
+
+When the user asks where things stand. Read only: change nothing, commit nothing. Given a focus (a topic or a plan), read that in full and skim the rest.
+
+1. **Project state.** The Status section of README.md.
+2. **Plans.** Every plan whose `status` is `active`, `blocked`, or `draft`: its latest Progress log entry and its unchecked steps (`wb plan show <plan>` prints both).
+3. **Repos.** `wb status`: uncommitted work, commits not pushed, and each PR's state.
+4. **Tasks.** If Tools lists a task tracker, this workspace's open tasks there, noting overdue and blocked ones.
+5. **Loose ends**, the ones that exist:
+   - `.workbay/upgrade.diff` (template changes waiting to be reconciled)
+   - uncommitted files at the workspace root (`git status --short`)
+   - open plans whose `updated` date is more than 7 days old
+   - with a task tracker: open tasks with no plan, and plans with no `task:` link
+   - worktrees no plan owns, and finished worktrees (`wb clean --dry-run --offline` lists them)
+
+Then report briefly, in this order: where things stand (two or three sentences); what's in flight (one line per active plan: status, last progress, next step, worktree and PR); what's blocked or overdue, and by what; the loose ends; and one recommended next step with the reason. A recommendation, not a menu.
+
+### Wrapping up
+
+At the end of a session, so the next session or another agent can pick up the work cold. Touch only the files and tasks this session worked on: other agents may be active.
+
+1. **Plans.** For each plan this session touched, log it with `wb plan note`: what was done, what we learned, and the exact next step. If you're the plan's main session (see Plans), also update `status`, `owner`, `waiting_on`, the steps, and the `repos:` block (add the PR URL), and when it's finished, run `wb plan done <plan>` (or `--abandoned`) and fill in Outcome. Real work with no plan gets one (`wb plan new "<title>"`), so it isn't lost.
+2. **Notes and decisions.** Durable findings go in `notes/`, and each choice someone might later question gets an entry in `notes/decisions.md`.
+3. **README.** Update Status if the project's state changed, and Repos or Links if they changed.
+4. **Tasks.** If Tools lists a task tracker, bring each related task in line with its plan's `status` (and its description, if the scope changed). For a plan with no task, ask the user whether to create one, and put its link in the plan's `task:` field.
+5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work; don't push without asking. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
+6. **Commit** the workspace files this session changed, as Committing workspace changes describes. Don't commit AGENTS.md or agent configuration changes the user hasn't approved.
+7. **Back up.** If the workspace has a remote (`git remote get-url origin`), run `wb backup`. If it has none, mention once that `wb backup` would create a private one.
+
+Finish with a short summary: what was updated, the commits made, the tasks changed, and anything left for the user to decide.
 
 ## Layout
 
@@ -87,8 +119,8 @@ Several agents may be working in this workspace at once. Worktrees keep them apa
 - **Start from the template.** Run `wb plan new "Short title"`, which copies `notes/plans/TEMPLATE.md` to `notes/plans/YYYY-MM-DD-short-title.md`, then fill it in.
 - **One plan per task.** If the project uses a task tracker (see Tools), the task tracks that the work exists and its status; the plan holds the steps. Put the task's link in `task:`, and keep the task's status in step with the plan's `status`.
 - **Only the main session updates the task tracker.** Subagents report status changes back instead of updating tasks themselves.
-- **Keep it current as you go**, not at the end: `status`, `owner`, `waiting_on` (you, review, ci, or another plan; empty when nothing), the step checklist, and the `repos:` block (add the PR URL once it's open). `wb plan show <plan>` prints where a plan stands.
-- **Log progress** with `wb plan note <plan> "<what happened; what's next>"` whenever you commit, stop, hit something surprising, or change course. It appends a dated entry with your name to the Progress log and sets `updated`.{% if "claude" in layers %} Claude Code sessions are named `claude` through `WORKBAY_AUTHOR` in `.claude/settings.json`; other agents{% else %} Agents{% endif %} pass `--author <name>` (like `codex`) unless `WORKBAY_AUTHOR` is set. Write it so another agent could pick up the work cold.
+- **Who writes what.** The plan's main session (the one the user works with, or a coordinator) keeps the plan-level fields current as it goes, not at the end: `status`, `owner`, `waiting_on` (you, review, ci, or another plan; empty when nothing), the step checklist, and the `repos:` block (add the PR URL once it's open). A session working in a worktree for the plan only appends to its Progress log and reports the rest back. A session alone on its plan does both. `wb plan show <plan>` prints where a plan stands.
+- **Log every commit.** After each commit in a worktree, run `wb plan note <plan> "<what it did; what's next>"`: one entry per commit. Also log when you stop, hit something surprising, or change course. It appends a dated entry with your name to the Progress log and sets `updated`.{% if "claude" in layers %} Claude Code sessions are named `claude` through `WORKBAY_AUTHOR` in `.claude/settings.json`; other agents{% else %} Agents{% endif %} pass `--author <name>` (like `codex`) unless `WORKBAY_AUTHOR` is set. Write it so another agent could pick up the work cold.
 - **Copy durable decisions** into `notes/decisions.md` with a link back to the plan.
 - **Finished plans stay put.** Run `wb plan done <plan>` (or `--abandoned`) and fill in Outcome. Don't move or rename them: other notes and tasks link to these paths.
 
@@ -130,7 +162,7 @@ The workspace is its own git repo, separate from the repos in `worktrees/`. Its 
   - `scripts:` `scripts/`
   - `workspace:` AGENTS.md, agent configuration, `workbay.toml`, template upgrades
 - **Repo work is separate.** Commits in `worktrees/` follow that repo's conventions and never mix with workspace commits.
-- **Backup.** `wb backup` pushes the workspace to its remote, creating a private GitHub repo the first time.{% if "claude" in layers %} `/wrap` runs it when the workspace has a remote.{% endif %} Nothing secret goes in the workspace: no keys, tokens, or customer data beyond what the work needs.
+- **Backup.** `wb backup` pushes the workspace to its remote, creating a private GitHub repo the first time. Wrapping up runs it when the workspace has a remote. Nothing secret goes in the workspace: no keys, tokens, or customer data beyond what the work needs.
 
 No changelog: `git log` is the record of what changed, and `git log --grep '^workspace:'` shows how the workspace itself evolved. For *why*, add an entry to `notes/decisions.md` whenever we make a choice someone might later question (an approach picked over another, a scope cut, a convention adopted).
 

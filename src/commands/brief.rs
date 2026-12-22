@@ -1,15 +1,23 @@
-//! `wb brief`: a short, offline snapshot of the workspace for the start of an agent
-//! session (the Claude Code layer runs it from a `SessionStart` hook). It's fast, and it
-//! never fails: problems are reported in its output.
+//! `wb brief`: a short, offline snapshot for the start of an agent session (the Claude
+//! Code layer runs it from a `SessionStart` hook). Inside one of the workspace's
+//! worktrees it's about the plan that owns that worktree; anywhere else in the
+//! workspace, it's about the whole workspace. It's fast, and it never fails: problems
+//! are reported in its output.
 
+use std::env;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use anyhow::Result;
 
 use crate::commands::status;
-use crate::commands::status::Network;
+use crate::commands::status::{Network, Row};
+use crate::plans::Plan;
 use crate::workspace::Workspace;
 use crate::{git, plans, state};
+
+/// How many progress log entries a worktree brief shows.
+const LOG_ENTRIES: usize = 3;
 
 pub fn run() {
     match render() {
@@ -20,6 +28,43 @@ pub fn run() {
 
 fn render() -> Result<String> {
     let workspace = Workspace::discover()?;
+    let plans = plans::load_all(&workspace.root)?;
+    let rows = status::collect(&workspace, Network::Offline);
+    let here = env::current_dir()?;
+    let worktree = rows
+        .as_ref()
+        .ok()
+        .and_then(|rows| current_worktree(&workspace, rows, &here));
+    Ok(match worktree {
+        Some(row) => worktree_brief(&workspace, &plans, row),
+        None => workspace_brief(&workspace, &plans, rows.as_deref()),
+    })
+}
+
+/// The worktree under `worktrees/` that `dir` is in, if any.
+fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {
+    let dir = dir.canonicalize().ok()?;
+    let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
+    if !dir.starts_with(&worktrees) {
+        return None;
+    }
+    rows.iter()
+        .filter(|row| !row.main_clone && !row.missing)
+        .filter_map(|row| {
+            let path = workspace.root.join(&row.path).canonicalize().ok()?;
+            (path.starts_with(&worktrees) && dir.starts_with(&path))
+                .then_some((path.as_os_str().len(), row))
+        })
+        // Nested worktrees: the innermost one.
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, row)| row)
+}
+
+fn workspace_brief(
+    workspace: &Workspace,
+    plans: &[Plan],
+    rows: Result<&[Row], &anyhow::Error>,
+) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -27,7 +72,6 @@ fn render() -> Result<String> {
         workspace.name()
     );
 
-    let plans = plans::load_all(&workspace.root)?;
     out.push_str("Open plans (notes/plans/):\n");
     let mut any_open = false;
     for plan in plans.iter().filter(|plan| plan.is_open()) {
@@ -46,19 +90,140 @@ fn render() -> Result<String> {
     }
 
     out.push_str("\nRepos and worktrees:\n");
-    match status::collect(&workspace, Network::Offline) {
-        Ok(rows) if rows.is_empty() => out.push_str("    no repos cloned yet\n"),
-        Ok(rows) => {
-            for line in status::table(&rows).lines() {
-                let _ = writeln!(out, "    {line}");
-            }
-        }
+    match rows {
+        Ok([]) => out.push_str("    no repos cloned yet\n"),
+        Ok(rows) => push_table(&mut out, rows),
         Err(err) => {
             let _ = writeln!(out, "    couldn't read repo status: {err:#}");
         }
     }
 
-    let mut attention: Vec<String> = Vec::new();
+    let mut attention = workspace_attention(workspace);
+    if let Ok(changes) = git::change_count(&workspace.root, git::Untracked::Include)
+        && changes > 0
+    {
+        attention.push(format!(
+            "{changes} uncommitted workspace file(s); they may belong to another agent, so don't commit them blindly."
+        ));
+    }
+    for plan in plans {
+        if let Some(problem) = &plan.problem {
+            attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
+        }
+    }
+    push_attention(&mut out, &attention);
+    out
+}
+
+fn worktree_brief(workspace: &Workspace, plans: &[Plan], row: &Row) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "## Worktree snapshot: {} (from `wb brief` at session start)\n",
+        row.path
+    );
+    let _ = writeln!(
+        out,
+        "Workspace {} at {}. Its AGENTS.md is how we work.\n",
+        workspace.name(),
+        workspace.root.display()
+    );
+    push_table(&mut out, std::slice::from_ref(row));
+    out.push('\n');
+
+    let plan = plans::claiming_plan(plans, &row.repo, &row.path, row.branch.as_deref());
+    let mut attention = workspace_attention(workspace);
+    match plan {
+        Some(plan) => {
+            push_plan(&mut out, plan);
+            if let Some(problem) = &plan.problem {
+                attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
+            }
+        }
+        None => out.push_str(
+            "No plan claims this worktree. Before working here, find its plan in `wb plan ls` \
+             (or start one with `wb plan new \"<title>\"`) and add this worktree to its \
+             `repos:` block.\n",
+        ),
+    }
+
+    let others = plans
+        .iter()
+        .filter(|other| other.is_open() && plan.is_none_or(|p| p.file_name != other.file_name))
+        .count();
+    if others > 0 {
+        let _ = writeln!(
+            out,
+            "\n{others} other open plan(s): `wb brief` at the workspace root lists them."
+        );
+    }
+    push_attention(&mut out, &attention);
+    out
+}
+
+fn push_plan(out: &mut String, plan: &Plan) {
+    let stem = plan.file_name.trim_end_matches(".md");
+    let updated = plan.meta.updated.as_deref().unwrap_or("?");
+    let _ = writeln!(
+        out,
+        "Plan: notes/plans/{} [{}, updated {updated}] {}",
+        plan.file_name,
+        plan.status(),
+        plan.title
+    );
+    let field = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or("-")
+            .to_owned()
+    };
+    let _ = writeln!(
+        out,
+        "  owner: {}, waiting on: {}",
+        field(plan.meta.owner.as_deref()),
+        field(plan.meta.waiting_on.as_deref())
+    );
+    if !plan.open_steps.is_empty() {
+        out.push_str("  Open steps:\n");
+        for step in &plan.open_steps {
+            let _ = writeln!(out, "  - [ ] {step}");
+        }
+    }
+    if !plan.log.is_empty() {
+        let start = plan.log.len().saturating_sub(LOG_ENTRIES);
+        let _ = writeln!(
+            out,
+            "  Progress log (latest {} of {}):",
+            plan.log.len() - start,
+            plan.log.len()
+        );
+        for entry in &plan.log[start..] {
+            let author = entry
+                .author
+                .as_deref()
+                .map(|a| format!(" ({a})"))
+                .unwrap_or_default();
+            let mut lines = entry.text.lines();
+            let _ = writeln!(
+                out,
+                "  - {}{author}: {}",
+                entry.date,
+                lines.next().unwrap_or_default()
+            );
+            for line in lines {
+                let _ = writeln!(out, "    {line}");
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\nAfter each commit here, log it: wb plan note {stem} \"<what it did; what's next>\""
+    );
+}
+
+fn workspace_attention(workspace: &Workspace) -> Vec<String> {
+    let mut attention = Vec::new();
     if state::upgrade_diff_path(&workspace.root).exists() {
         attention.push(format!(
             "{}/{} has template changes to reconcile (see AGENTS.md).",
@@ -66,23 +231,20 @@ fn render() -> Result<String> {
             state::UPGRADE_DIFF
         ));
     }
-    if let Ok(changes) = git::change_count(&workspace.root, git::Untracked::Include)
-        && changes > 0
-    {
-        attention.push(format!(
-                "{changes} uncommitted workspace file(s); they may belong to another agent, so don't commit them blindly."
-            ));
+    attention
+}
+
+fn push_table(out: &mut String, rows: &[Row]) {
+    for line in status::table(rows).lines() {
+        let _ = writeln!(out, "    {line}");
     }
-    for plan in &plans {
-        if let Some(problem) = &plan.problem {
-            attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
-        }
-    }
+}
+
+fn push_attention(out: &mut String, attention: &[String]) {
     if !attention.is_empty() {
         out.push_str("\nNeeds attention:\n");
         for item in attention {
             let _ = writeln!(out, "- {item}");
         }
     }
-    Ok(out)
 }
