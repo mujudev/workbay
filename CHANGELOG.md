@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1](https://github.com/mujudev/workbay/compare/v0.2.0...v0.2.1)
+
+Released on 2026-12-22.
+
+### Added
+
+- plan progress log, plans that claim worktrees, plan done, and wb clean
+
+### Fixed
+
+- make wb clean and plan edits safe for reused names and concurrent agents
+
 ## [0.2.0](https://github.com/mujudev/workbay/compare/v0.1.1...v0.2.0)
 
 Released on 2026-12-17.
