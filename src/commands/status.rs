@@ -95,7 +95,7 @@ fn row(
     let plan = if main_clone {
         None
     } else {
-        plans::owner(plans, &path, branch.as_deref())
+        plans::owner(plans, repo, &path, branch.as_deref())
     };
     let mut row = Row {
         repo: repo.to_owned(),

@@ -216,10 +216,22 @@ fn push_plan(out: &mut String, plan: &Plan) {
             }
         }
     }
+    // The name is untrusted (a workspace can be someone else's repo), and this line is a
+    // command agents run: only a plain name goes into it.
+    let name = if is_plain_name(stem) { stem } else { "<plan>" };
     let _ = writeln!(
         out,
-        "\nAfter each commit here, log it: wb plan note {stem} \"<what it did; what's next>\""
+        "\nAfter each commit here, log it: wb plan note {name} \"<what it did; what's next>\""
     );
+}
+
+/// Letters, digits, `-`, `_`, and `.`, starting with a letter or digit: safe to paste into
+/// a shell command unquoted.
+fn is_plain_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 fn workspace_attention(workspace: &Workspace) -> Vec<String> {

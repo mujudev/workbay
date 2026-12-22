@@ -90,3 +90,49 @@ fn brief_outside_worktrees_covers_the_whole_workspace() {
         );
     }
 }
+
+#[test]
+fn brief_never_suggests_a_command_built_from_an_unsafe_plan_name() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let plan = new_plan(&env, &root, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", "fix-login"])
+        .assert()
+        .success();
+    // A workspace can be someone else's repo: its plan names are untrusted.
+    fs::rename(&plan, root.join("notes/plans/2026-01-01-x;touch pwned;.md")).unwrap();
+
+    let brief = env.stdout(&root.join("worktrees/app/fix-login"), &["brief"]);
+    assert!(brief.contains("Fix login"), "{brief}");
+    assert!(!brief.contains("wb plan note 2026-01-01-x;"), "{brief}");
+    assert!(
+        brief.contains("wb plan note <plan> \"<what it did; what's next>\""),
+        "{brief}"
+    );
+}
+
+#[test]
+fn brief_and_status_agree_on_who_owns_a_worktree() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let plan = new_plan(&env, &root, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login"])
+        .assert()
+        .success();
+    // Written by hand: only the branch.
+    let text = support::read(&plan).replace(
+        "  - repo: <repo>\n    branch: <branch>\n    worktree: worktrees/<repo>/<topic>\n    pr:",
+        "  - branch: tester/fix-login\n    pr:",
+    );
+    assert!(text.contains("  - branch: tester/fix-login\n"), "{text}");
+    fs::write(&plan, text).unwrap();
+
+    let rows = env.json(&root, &["status", "--json"]);
+    let owner = rows[1]["plan"].as_str().unwrap();
+    assert!(owner.ends_with("fix-login.md (draft)"), "{rows}");
+    let brief = env.stdout(&root.join("worktrees/app/fix-login"), &["brief"]);
+    assert!(brief.contains("- [ ] First step"), "{brief}");
+    assert!(!brief.contains("No plan claims"), "{brief}");
+}

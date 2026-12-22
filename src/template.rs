@@ -808,6 +808,8 @@ mod tests {
             let path = format!(".claude/commands/{command}.md");
             let text = String::from_utf8(with.files[&path].clone()).unwrap();
             assert!(text.contains(&format!("\"{section}\"")), "{text}");
+            // A custom AGENTS.md may lack the section: the command must say what to do.
+            assert!(text.contains("If neither has it"), "{text}");
             assert!(
                 text.lines().count() < 20,
                 "{path} isn't a thin wrapper:\n{text}"

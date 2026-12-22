@@ -605,3 +605,21 @@ fn doctor_checks_tools_config_and_the_workspace() {
         .failure()
         .stdout(contains("invalid config file"));
 }
+
+#[test]
+fn doctor_warns_when_agents_md_lacks_the_procedures_claude_commands_follow() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("Catching up").not());
+
+    // Like a custom template's own AGENTS.md, written before the procedures existed.
+    fs::write(root.join("AGENTS.md"), "# Our rules\n").unwrap();
+    env.wb(&root).arg("doctor").assert().success().stdout(
+        contains("/catchup follows the \"Catching up\" section of AGENTS.md").and(contains(
+            "/wrap follows the \"Wrapping up\" section of AGENTS.md",
+        )),
+    );
+}

@@ -9,7 +9,7 @@ wb template new mine          # inherits everything from "default"
 wb template show default      # see what you're inheriting
 ```
 
-`wb template new` writes a `template.toml` with `extends = "default"` and an empty `files/` directory. Add a file there to add it to every workspace, or to replace the inherited file with the same path. For example, `files/AGENTS.md.jinja` (or a plain `files/AGENTS.md`) replaces the default `AGENTS.md`. You keep getting improvements to every file you didn't replace.
+`wb template new` writes a `template.toml` with `extends = "default"` and an empty `files/` directory. Add a file there to add it to every workspace, or to replace the inherited file with the same path. For example, `files/AGENTS.md.jinja` (or a plain `files/AGENTS.md`) replaces the default `AGENTS.md`. You keep getting improvements to every file you didn't replace. If you replace `AGENTS.md`, keep its Session procedures sections ("Starting", "Catching up", "Wrapping up"): the Claude layer's `/catchup` and `/wrap` follow them, and `wb doctor` warns when they're missing.
 
 To change everything, copy the whole template instead: `wb template eject default --as mine`. A copy doesn't get workbay's updates.
 

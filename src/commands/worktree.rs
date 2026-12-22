@@ -501,7 +501,7 @@ fn list(workspace: &Workspace, repo: Option<&str>, json: bool) -> Result<()> {
             let path = workspace.relative(&worktree.path);
             listed.push(Listed {
                 repo: repo.clone(),
-                plan: plans::owner(&plans, &path, worktree.branch.as_deref()),
+                plan: plans::owner(&plans, repo, &path, worktree.branch.as_deref()),
                 branch: worktree.branch,
                 path,
             });

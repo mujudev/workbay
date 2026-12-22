@@ -134,9 +134,10 @@ impl Plan {
         })
     }
 
-    /// Whether the plan's `repos:` block names this worktree by path, or by branch in the
-    /// same repo. Stricter than `owns`, for decisions that delete things: several repos'
-    /// worktrees can share a branch name.
+    /// Whether the plan's `repos:` block names this worktree: by path, or by branch in an
+    /// entry for the same repo or for no repo (written by hand). Every command uses this
+    /// one rule, so `wb status`, `wb brief`, and `wb clean` agree. An entry for another
+    /// repo never matches by branch: several repos' worktrees can share a branch name.
     pub fn claims(&self, repo: &str, worktree: &str, branch: Option<&str>) -> bool {
         self.meta.repos.iter().flatten().any(|entry| {
             let path_matches = entry
@@ -145,22 +146,7 @@ impl Plan {
                 .is_some_and(|w| w.trim_end_matches('/') == worktree);
             let branch_matches = branch.is_some()
                 && entry.branch.as_deref() == branch
-                && entry.repo.as_deref() == Some(repo);
-            path_matches || branch_matches
-        })
-    }
-
-    /// Whether the plan's `repos:` block names this worktree path or branch.
-    pub fn owns(&self, worktree: &str, branch: Option<&str>) -> bool {
-        let Some(repos) = &self.meta.repos else {
-            return false;
-        };
-        repos.iter().any(|entry| {
-            let path_matches = entry
-                .worktree
-                .as_deref()
-                .is_some_and(|w| w.trim_end_matches('/') == worktree);
-            let branch_matches = branch.is_some_and(|b| entry.branch.as_deref() == Some(b));
+                && entry.repo.as_deref().is_none_or(|r| r == repo);
             path_matches || branch_matches
         })
     }
@@ -637,9 +623,9 @@ fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
     (None, text)
 }
 
-/// The plan that owns a worktree, as "file (status)". Prefers open plans.
-pub fn owner(plans: &[Plan], worktree: &str, branch: Option<&str>) -> Option<String> {
-    owning_plan(plans, worktree, branch)
+/// The plan that claims a worktree, as "file (status)". Prefers open plans.
+pub fn owner(plans: &[Plan], repo: &str, worktree: &str, branch: Option<&str>) -> Option<String> {
+    claiming_plan(plans, repo, worktree, branch)
         .map(|best| format!("{} ({})", best.file_name, best.status()))
 }
 
@@ -659,16 +645,6 @@ pub fn claiming_plan<'a>(
         return Some(first);
     }
     Some(claimants.find(|plan| plan.is_open()).unwrap_or(first))
-}
-
-/// The plan that owns a worktree: the first open one that names it, else the first one.
-fn owning_plan<'a>(plans: &'a [Plan], worktree: &str, branch: Option<&str>) -> Option<&'a Plan> {
-    let mut owners = plans.iter().filter(|plan| plan.owns(worktree, branch));
-    let first = owners.next()?;
-    if first.is_open() {
-        return Some(first);
-    }
-    Some(owners.find(|plan| plan.is_open()).unwrap_or(first))
 }
 
 /// A file-name-safe slug: lowercase letters, digits, and single dashes.
@@ -764,9 +740,16 @@ Body.
         assert_eq!(plan.status(), "active");
         assert_eq!(plan.meta.updated.as_deref(), Some("2026-01-03"));
         assert_eq!(plan.title, "Fix login");
-        assert!(plan.owns("worktrees/app/fix-login", None));
-        assert!(plan.owns("elsewhere", Some("me/fix-login")));
-        assert!(!plan.owns("worktrees/app/other", Some("other")));
+        assert!(plan.claims("app", "worktrees/app/fix-login", None));
+        assert!(plan.claims("app", "elsewhere", Some("me/fix-login")));
+        assert!(!plan.claims("web", "worktrees/web/fix", Some("me/fix-login")));
+        assert!(!plan.claims("app", "worktrees/app/other", Some("other")));
+        // An entry written by hand with only a branch matches it in any repo.
+        let loose = parse(
+            "p.md".to_owned(),
+            "---\nrepos:\n  - branch: me/fix\n---\n# Loose\n",
+        );
+        assert!(loose.claims("web", "worktrees/web/fix", Some("me/fix")));
     }
 
     #[test]
@@ -795,10 +778,10 @@ Body.
         open.file_name = "b.md".to_owned();
         let plans = vec![done, open];
         assert_eq!(
-            owner(&plans, "worktrees/app/fix-login", None).as_deref(),
+            owner(&plans, "app", "worktrees/app/fix-login", None).as_deref(),
             Some("b.md (active)")
         );
-        assert_eq!(owner(&plans, "nope", None), None);
+        assert_eq!(owner(&plans, "app", "nope", None), None);
     }
 
     fn template_plan() -> String {

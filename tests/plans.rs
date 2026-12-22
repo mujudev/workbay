@@ -375,6 +375,15 @@ fn clean_only_trusts_a_plan_for_its_own_repo() {
         .success()
         .stdout(contains("worktrees/web/fix").not());
     assert!(other.exists());
+    // Nor does status say the plan owns it.
+    let rows = env.json(&root, &["status", "--json", "--offline"]);
+    let web = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["path"] == "worktrees/web/fix")
+        .unwrap();
+    assert_eq!(web["plan"], serde_json::Value::Null, "{rows}");
 }
 
 #[test]

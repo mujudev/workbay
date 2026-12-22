@@ -1,8 +1,9 @@
 //! `wb doctor`: check your setup and the current workspace, and say how to fix what's
 //! wrong. Exits non-zero only for problems that break workbay.
 
-use std::env;
+use std::path::Path;
 use std::process::ExitCode;
+use std::{env, fs};
 
 use anyhow::Result;
 
@@ -187,7 +188,7 @@ fn settings(report: &mut Report) -> Option<Config> {
     Some(config)
 }
 
-fn current_workspace(report: &mut Report, root: &std::path::Path, config: Option<&Config>) {
+fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>) {
     let workspace = match Workspace::open(root) {
         Ok(workspace) => workspace,
         Err(err) => {
@@ -239,6 +240,7 @@ fn current_workspace(report: &mut Report, root: &std::path::Path, config: Option
             ),
         );
     }
+    procedures(report, root);
     let missing: Vec<&str> = workspace
         .manifest
         .repos
@@ -275,5 +277,29 @@ fn current_workspace(report: &mut Report, root: &std::path::Path, config: Option
             Check::Warn,
             "skipped config-dependent checks because the config didn't load",
         );
+    }
+}
+
+/// The Claude layer's `/catchup` and `/wrap` follow sections of AGENTS.md. A template that
+/// replaces AGENTS.md can leave them out, which leaves the commands with nothing to do.
+fn procedures(report: &mut Report, root: &Path) {
+    let read = |relative: &str| {
+        workspace::reject_symlinks(root, Path::new(relative))
+            .ok()
+            .and_then(|()| fs::read_to_string(root.join(relative)).ok())
+    };
+    let agents = read("AGENTS.md").unwrap_or_default();
+    for (command, section) in [("catchup", "Catching up"), ("wrap", "Wrapping up")] {
+        let follows = read(&format!(".claude/commands/{command}.md"))
+            .is_some_and(|text| text.contains(&format!("\"{section}\"")));
+        if follows && !agents.contains(&format!("### {section}")) {
+            report.check(
+                Check::Warn,
+                format_args!(
+                    "/{command} follows the \"{section}\" section of AGENTS.md, which it doesn't have; \
+                     copy it from the default template's AGENTS.md (`wb template eject default --as reference`)"
+                ),
+            );
+        }
     }
 }
