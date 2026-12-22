@@ -251,10 +251,10 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
         .assert()
         .success()
         .stdout(contains("worktrees/app/fix-login\n").and(contains("worktrees/app/fresh").not()))
+        // `plan done` already warned, and its entry covers the commits it saw.
         .stderr(
-            contains("would remove worktrees/app/merged (its branch is merged into main)").and(
-                contains("1 commit(s) newer than the last progress log entry"),
-            ),
+            contains("would remove worktrees/app/merged (its branch is merged into main)")
+                .and(contains("newer than the last progress log entry").not()),
         );
     assert!(done.exists() && merged.exists());
 

@@ -9,9 +9,9 @@ use std::str::FromStr;
 use serde::Serialize;
 
 use crate::commands::status::Row;
-use crate::git;
 use crate::plans::{self, Plan};
 use crate::workspace::Workspace;
+use crate::{git, records};
 
 /// A plan's state, most urgent first (the order `wb status --by-plan` sorts by).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -197,6 +197,62 @@ pub fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) 
         .map(|(_, row)| row)
 }
 
+/// Commits in the worktree at `path` (of `repo`) that the plan's progress log doesn't
+/// cover. With a `logged` record from the plan's last entry (`wb plan note` and
+/// `wb plan done` make one): commits since the HEAD it recorded. Otherwise, for logs
+/// written by hand: commits since the default branch dated after the last entry. Those
+/// dates are days, so a commit on the day of the last entry counts as logged.
+pub fn unlogged_commits(
+    workspace: &Workspace,
+    plan: &Plan,
+    repo: &str,
+    path: &Path,
+    default_branch: &str,
+) -> usize {
+    let last = plan.log.last().map(|entry| entry.date.as_str());
+    if let Some(record) = records::get(workspace, repo, records::LOGGED, path) {
+        let mut fields = record.splitn(3, ' ');
+        if let (Some(head), Some(date), Some(file)) = (fields.next(), fields.next(), fields.next())
+            && Some(date) == last
+            && file == plan.file_name
+            && git::is_ancestor(path, head, "HEAD")
+        {
+            return git::count_commits(path, &format!("{head}..HEAD")).unwrap_or(0);
+        }
+    }
+    git::commit_dates(path, &format!("origin/{default_branch}..HEAD"))
+        .unwrap_or_default()
+        .iter()
+        .filter(|date| last.is_none_or(|last| date.as_str() > last))
+        .count()
+}
+
+/// Records each worktree's HEAD as logged by the plan's entry dated `date`, after a
+/// `wb plan note` or `wb plan done`. Best effort: without the record, the date rule
+/// applies.
+pub fn record_logged(workspace: &Workspace, plan_file: &str, date: &str) {
+    let Ok(plans) = plans::load_all(&workspace.root) else {
+        return;
+    };
+    for repo in workspace.cloned_repos().unwrap_or_default() {
+        let Ok(worktrees) = git::worktrees(&workspace.repo_dir(&repo)) else {
+            continue;
+        };
+        for worktree in worktrees.into_iter().skip(1) {
+            let relative = workspace.relative(&worktree.path);
+            let claimant =
+                plans::claiming_plan(&plans, &repo, &relative, worktree.branch.as_deref());
+            if claimant.is_none_or(|plan| plan.file_name != plan_file) {
+                continue;
+            }
+            if let Ok(head) = git::head(&worktree.path) {
+                let value = format!("{} {date} {plan_file}", head.trim());
+                let _ = records::set(workspace, &repo, records::LOGGED, &worktree.path, &value);
+            }
+        }
+    }
+}
+
 /// Every drift message for `views`, then one for each worktree no plan claims.
 pub fn findings(views: &[PlanView<'_>], unclaimed: &[&Row]) -> Vec<String> {
     views
@@ -222,13 +278,13 @@ pub struct PlanView<'a> {
 pub fn by_plan<'a>(
     workspace: &Workspace,
     plans: &'a [Plan],
-    rows: &'a [Row],
+    all_rows: &'a [Row],
     idle_days: u32,
 ) -> (Vec<PlanView<'a>>, Vec<&'a Row>) {
     let today = plans::today();
     let mut claimed: HashMap<&str, Vec<&Row>> = HashMap::new();
     let mut unclaimed = Vec::new();
-    for row in rows.iter().filter(|row| !row.main_clone) {
+    for row in all_rows.iter().filter(|row| !row.main_clone) {
         match plans::claiming_plan(plans, &row.repo, &row.path, row.branch.as_deref()) {
             Some(plan) => claimed.entry(&plan.file_name).or_default().push(row),
             None if row.path.starts_with("worktrees/") => unclaimed.push(row),
@@ -247,7 +303,7 @@ pub fn by_plan<'a>(
         .iter()
         .filter_map(|plan| {
             let rows = claimed.remove(plan.file_name.as_str()).unwrap_or_default();
-            let (activity, mut drift) = examine(workspace, plan, &rows, &mut defaults);
+            let (activity, mut drift) = examine(workspace, plan, &rows, all_rows, &mut defaults);
             if unsaved.contains(&plan.file_name) {
                 drift.push(Drift::UnsavedEdits);
             }
@@ -273,11 +329,11 @@ fn examine(
     workspace: &Workspace,
     plan: &Plan,
     rows: &[&Row],
+    all_rows: &[Row],
     defaults: &mut HashMap<String, Option<String>>,
 ) -> (Activity, Vec<Drift>) {
     let mut activity = Activity::default();
     let mut drift = Vec::new();
-    let last_logged = plan.log.last().map(|entry| entry.date.as_str());
     for row in rows {
         if row.missing {
             if plan.is_open() {
@@ -314,16 +370,14 @@ fn examine(
         };
         let dates =
             git::commit_dates(&path, &format!("origin/{default}..HEAD")).unwrap_or_default();
-        // Dates are days, so a commit on the day of the last entry counts as logged.
-        let unlogged = dates
-            .iter()
-            .filter(|date| last_logged.is_none_or(|last| date.as_str() > last))
-            .count();
-        if plan.is_open() && unlogged > 0 {
-            drift.push(Drift::UnloggedCommits {
-                worktree: row.path.clone(),
-                commits: unlogged,
-            });
+        if plan.is_open() {
+            let unlogged = unlogged_commits(workspace, plan, &row.repo, &path, default);
+            if unlogged > 0 {
+                drift.push(Drift::UnloggedCommits {
+                    worktree: row.path.clone(),
+                    commits: unlogged,
+                });
+            }
         }
         if let Some(newest) = dates.into_iter().max() {
             activity.last_commit = activity.last_commit.max(Some(newest));
@@ -334,10 +388,13 @@ fn examine(
             let Some(worktree) = entry.worktree.as_deref().map(|w| w.trim_end_matches('/')) else {
                 continue;
             };
-            // The template's placeholder, or a path that a worktree row has.
+            // The template's placeholder, or a worktree that exists (even if another
+            // plan claims it).
             if worktree.is_empty()
                 || worktree.contains('<')
-                || rows.iter().any(|row| row.path == worktree)
+                || all_rows
+                    .iter()
+                    .any(|row| row.path == worktree && !row.missing)
             {
                 continue;
             }

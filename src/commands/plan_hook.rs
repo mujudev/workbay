@@ -5,18 +5,18 @@
 //!
 //! - `Stop` (and anything else): exits 2 with the reminder on stderr, which keeps the agent
 //!   working and tells it why. Once per new commit: the HEAD it reminded about is kept
-//!   in the clone's `.git/workbay/`, so commits another session made don't nag every
-//!   turn. Never when the agent is already continuing because of a stop hook.
+//!   in the clone's `.git/workbay/` (`records`), so commits another session made don't
+//!   nag every turn. Never when the agent is already continuing because of a stop hook.
 //! - `PreCompact`: prints instructions for the compaction summary and exits 0. Blocking
 //!   would only skip the compaction, not make the agent log first.
 //!
 //! A hook must never break the agent: any error means no output and exit 0.
 
+use std::env;
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::{env, fs};
 
 use serde::Deserialize;
 
@@ -24,7 +24,7 @@ use crate::commands::status::{self, Network, Row};
 use crate::config::{Config, PlansConfig};
 use crate::plan_state::{self, Drift, PlanView};
 use crate::workspace::{self, Workspace};
-use crate::{git, plans, worktree_files};
+use crate::{git, plans, records};
 
 #[derive(Debug, Default, Deserialize)]
 struct Input {
@@ -141,33 +141,19 @@ fn pre_compact(views: &[&PlanView<'_>], findings: &[Finding<'_>]) -> String {
 }
 
 /// Whether to remind about `row`'s unlogged commits: only when its HEAD moved since the
-/// last reminder. Records the reminder. Rows outside `worktrees/` always remind.
+/// last reminder, which it records. Quiet when it can't tell or can't record: a reminder
+/// it can't remember would come back every turn.
 fn remind(workspace: &Workspace, row: Option<&Row>) -> bool {
     let Some(row) = row else {
-        return true;
+        return false;
     };
     let path = workspace.root.join(&row.path);
-    let (Some(key), Ok(head)) = (
-        worktree_files::key(workspace, &row.repo, &path),
-        git::head(&path),
-    ) else {
-        return true;
+    let Ok(head) = git::head(&path) else {
+        return false;
     };
-    let relative = Path::new("repos")
-        .join(&row.repo)
-        .join(".git/workbay/reminded")
-        .join(key);
-    if workspace::reject_symlinks(&workspace.root, &relative).is_err() {
-        return true;
-    }
-    let file = workspace.root.join(&relative);
     let head = head.trim();
-    if fs::read_to_string(&file).is_ok_and(|seen| seen.trim() == head) {
+    if records::get(workspace, &row.repo, records::REMINDED, &path).as_deref() == Some(head) {
         return false;
     }
-    if let Some(parent) = file.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&file, format!("{head}\n"));
-    true
+    records::set(workspace, &row.repo, records::REMINDED, &path, head).is_ok()
 }

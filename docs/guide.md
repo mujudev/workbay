@@ -115,7 +115,7 @@ wb status
 
 Worktrees no plan claims are listed after the plans, then any drift: places where a plan and git disagree.
 
-- **Unlogged commits:** commits in a plan's worktrees newer than its last progress log entry.
+- **Unlogged commits:** commits in a plan's worktrees made since its last `wb plan note` (which records each worktree's commit), or, for a log edited by hand, dated after its last entry.
 - **Merged but open:** a merged pull request on a plan that's still open (needs `gh`).
 - **Unpushed work:** a done or abandoned plan whose worktree has commits on no remote.
 - **Missing worktree:** an open plan names a worktree that doesn't exist.

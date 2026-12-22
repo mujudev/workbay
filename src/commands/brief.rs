@@ -35,12 +35,11 @@ fn render() -> Result<String> {
     let here = env::current_dir()?;
     // A broken config is doctor's to report: the brief goes on with the defaults.
     let idle_days = Config::load().map_or(PlansConfig::default().idle_days, |c| c.plans.idle_days);
-    let (views, unclaimed) = plan_state::by_plan(
-        &workspace,
-        &plans,
-        rows.as_deref().unwrap_or_default(),
-        idle_days,
-    );
+    // Without the repos' status, every worktree would look missing: no states or drift.
+    let (views, unclaimed) = match rows.as_deref() {
+        Ok(rows) => plan_state::by_plan(&workspace, &plans, rows, idle_days),
+        Err(_) => (Vec::new(), Vec::new()),
+    };
     let states: HashMap<&str, State> = views
         .iter()
         .map(|view| (view.plan.file_name.as_str(), view.state))

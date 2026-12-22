@@ -172,3 +172,92 @@ fn hook_conflicts_with_a_plan_argument() {
         .failure()
         .stderr(contains("cannot be used with"));
 }
+
+#[test]
+fn commits_after_todays_log_entry_count_as_unlogged() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["plan", "new", "Today"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "today", "--plan", "today"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/today");
+    commit(&env, &worktree, "first.txt");
+    env.wb(&root)
+        .args(["plan", "note", "today", "Did the first part"])
+        .assert()
+        .success();
+    let stop = || {
+        let mut cmd = env.wb(&root);
+        cmd.args(["plan", "check", "--hook"])
+            .write_stdin(hook_input("Stop", &worktree, false));
+        cmd
+    };
+    stop().assert().success().stderr("");
+
+    // A commit after the note, on the same day, isn't logged yet.
+    commit(&env, &worktree, "second.txt");
+    stop().assert().code(2).stderr(contains(
+        "worktrees/app/today: 1 commit(s) newer than the last progress log entry",
+    ));
+    env.wb(&root)
+        .args(["plan", "check", "today"])
+        .assert()
+        .code(1)
+        .stdout(contains("worktrees/app/today: 1 commit(s)"));
+    env.wb(&root)
+        .args(["plan", "note", "today", "Did the second part"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "check", "today"])
+        .assert()
+        .stdout(contains("commit(s) newer").not());
+}
+
+#[test]
+fn the_stop_hook_remembers_reminders_for_worktrees_outside_worktrees() {
+    let env = Env::new();
+    let (root, _) = workspace_with_unlogged_commit(&env);
+    // A worktree made by hand outside worktrees/, claimed by its branch.
+    let outside = env.path().join("elsewhere");
+    env.git(
+        &root.join("repos/app"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "tester/elsewhere",
+            outside.to_str().unwrap(),
+        ],
+    );
+    let plan = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with("-unlogged.md"))
+        .unwrap();
+    let text = read(&plan).replace(
+        "    pr:",
+        "    pr:\n  - repo: app\n    branch: tester/elsewhere",
+    );
+    fs::write(&plan, text).unwrap();
+    commit(&env, &outside, "x.txt");
+
+    // A session at the workspace root sees every plan's worktrees, this one included.
+    let stop = || {
+        let mut cmd = env.wb(&root);
+        cmd.args(["plan", "check", "--hook"])
+            .write_stdin(hook_input("Stop", &root, false));
+        cmd
+    };
+    stop()
+        .assert()
+        .code(2)
+        .stderr(contains("elsewhere: 1 commit(s) newer"));
+    stop().assert().success().stderr("");
+}

@@ -232,3 +232,25 @@ fn doctor_reports_bad_log_entries_and_missing_worktree_files() {
         ),
     );
 }
+
+#[test]
+fn a_worktree_another_plan_claims_isnt_missing() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "First");
+    let second = new_plan(&env, &root, "Second");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "shared", "--plan", "first"])
+        .assert()
+        .success();
+    set(
+        &second,
+        "worktree: worktrees/<repo>/<topic>",
+        "worktree: worktrees/app/shared",
+    );
+    save_plans(&env, &root);
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .stdout(contains("doesn't exist").not());
+}

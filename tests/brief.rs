@@ -136,3 +136,21 @@ fn brief_and_status_agree_on_who_owns_a_worktree() {
     assert!(brief.contains("- [ ] First step"), "{brief}");
     assert!(!brief.contains("No plan claims"), "{brief}");
 }
+
+#[test]
+fn brief_reports_no_drift_when_it_cant_read_the_repos() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let git_dir = root.join("repos/app/.git");
+    fs::remove_dir_all(&git_dir).unwrap();
+    fs::write(&git_dir, "gitdir: /nonexistent\n").unwrap();
+
+    let brief = env.stdout(&root, &["brief"]);
+    assert!(brief.contains("couldn't read repo status"), "{brief}");
+    assert!(!brief.contains("doesn't exist"), "{brief}");
+}

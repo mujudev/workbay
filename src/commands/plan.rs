@@ -190,6 +190,7 @@ fn note(workspace: &Workspace, query: &str, message: &str, given: Option<&str>) 
             Ok(text)
         }
     })?;
+    plan_state::record_logged(workspace, &plan.file_name, &entry.date);
     ui::note(format_args!("logged in notes/plans/{}", plan.file_name));
     Ok(())
 }
@@ -232,6 +233,7 @@ fn done(
         let text = plans::set_field(&text, "updated", &entry.date)?;
         Ok(plans::append_log(&text, &entry))
     })?;
+    plan_state::record_logged(workspace, &plan.file_name, &entry.date);
     let relative = format!("notes/plans/{}", plan.file_name);
     ui::note(format_args!("marked {relative} {status}"));
     if outcome_empty {
@@ -291,22 +293,29 @@ fn warn_unlogged_in(workspace: &Workspace, plan: &Plan) {
             continue;
         }
         if let Ok(default) = git::default_branch(&main) {
-            warn_unlogged(plan, &path, &workspace.relative(&path), &default);
+            warn_unlogged(
+                workspace,
+                plan,
+                repo,
+                &path,
+                &workspace.relative(&path),
+                &default,
+            );
         }
     }
 }
 
-/// Warns when the worktree at `path` has commits, since the default branch, dated after
-/// the plan's last log entry. Dates are days, so same-day commits count as logged.
-pub fn warn_unlogged(plan: &Plan, path: &Path, relative: &str, default_branch: &str) {
-    let Ok(dates) = git::commit_dates(path, &format!("origin/{default_branch}..HEAD")) else {
-        return;
-    };
-    let last = plan.log.last().map(|entry| entry.date.as_str());
-    let unlogged = dates
-        .iter()
-        .filter(|date| last.is_none_or(|last| date.as_str() > last))
-        .count();
+/// Warns when the worktree at `path` has commits its plan's progress log doesn't cover
+/// (see `plan_state::unlogged_commits`).
+pub fn warn_unlogged(
+    workspace: &Workspace,
+    plan: &Plan,
+    repo: &str,
+    path: &Path,
+    relative: &str,
+    default_branch: &str,
+) {
+    let unlogged = plan_state::unlogged_commits(workspace, plan, repo, path, default_branch);
     if unlogged > 0 {
         ui::warn(format_args!(
             "{relative}: {unlogged} commit(s) newer than the last progress log entry in \

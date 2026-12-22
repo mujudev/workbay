@@ -13,6 +13,7 @@ mod parallel;
 mod plan_state;
 mod plans;
 mod process;
+mod records;
 mod shell;
 mod state;
 mod template;

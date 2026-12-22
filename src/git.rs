@@ -161,6 +161,11 @@ pub fn unpushed_commits(dir: &Path) -> Result<usize> {
     count(git(dir).args(["rev-list", "--count", "HEAD", "--not", "--remotes"]))
 }
 
+/// How many commits are in `range`, like `abc123..HEAD`.
+pub fn count_commits(dir: &Path, range: &str) -> Result<usize> {
+    count(git(dir).args(["rev-list", "--count", range, "--"]))
+}
+
 /// Commits on any local branch that aren't on any remote branch.
 pub fn unpushed_branch_commits(dir: &Path) -> Result<usize> {
     count(git(dir).args(["rev-list", "--count", "--branches", "--not", "--remotes"]))

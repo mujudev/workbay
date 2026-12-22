@@ -42,7 +42,7 @@ pub fn run(args: &CleanArgs) -> Result<()> {
     let mut removed = Vec::new();
     for candidate in &candidates {
         let reasons = candidate.reasons.join("; ");
-        warn_unlogged(candidate);
+        warn_unlogged(&workspace, candidate);
         if args.dry_run {
             ui::note(format_args!(
                 "would remove {} ({reasons})",
@@ -215,8 +215,15 @@ fn moved_and_pushed(path: &Path, branch: &str) -> bool {
     start != head
 }
 
-fn warn_unlogged(candidate: &Candidate) {
+fn warn_unlogged(workspace: &Workspace, candidate: &Candidate) {
     if let (Some(plan), Some(default)) = (&candidate.plan, &candidate.default_branch) {
-        plan::warn_unlogged(plan, &candidate.path, &candidate.relative, default);
+        plan::warn_unlogged(
+            workspace,
+            plan,
+            &candidate.repo,
+            &candidate.path,
+            &candidate.relative,
+            default,
+        );
     }
 }
