@@ -24,7 +24,8 @@ use crate::config::Config;
 use crate::state::State;
 use crate::template::{Classifier, FileClass, Rendered, Template};
 use crate::workspace::Workspace;
-use crate::{json_merge, state, ui, workspace};
+use crate::worktree_files::{Mode, Renderer};
+use crate::{json_merge, state, ui, workspace, worktree_files};
 
 /// One change `wb upgrade` makes or reports.
 #[derive(Debug, PartialEq, Eq)]
@@ -69,19 +70,7 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     let layers =
         template.choose_layers(workspace.manifest.workspace.layers.as_deref(), &[], &[])?;
 
-    let mut template_vars = match &old_state {
-        Some(state) => state.vars.clone(),
-        None => config.vars.clone(),
-    };
-    if !template_vars.contains_key("name") {
-        template_vars.insert("name".to_owned(), toml::Value::from(workspace.name()));
-    }
-    if !template_vars.contains_key("branch_prefix") {
-        template_vars.insert(
-            "branch_prefix".to_owned(),
-            toml::Value::from(config.resolve_branch_prefix()?),
-        );
-    }
+    let mut template_vars = worktree_files::recorded_vars(&workspace, &config)?;
     vars::apply_overrides(&mut template_vars, &args.vars)?;
     vars::validate_builtin(&template_vars)?;
 
@@ -105,14 +94,20 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
         &labels,
     )?;
 
+    let renderer = Renderer::new(template.clone(), layers.clone(), template_vars.clone());
+    let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::DryRun)?;
+
     if args.dry_run {
-        if plan.actions.is_empty() {
+        if plan.actions.is_empty() && worktree_changes.is_empty() {
             println!("Already up to date (template {}).", labels.to);
         } else {
             println!("Dry run: nothing was written. `wb upgrade` would make these changes:");
         }
         for action in &plan.actions {
             println!("  {}", action.describe());
+        }
+        for path in &worktree_changes {
+            println!("  worktree  {path}");
         }
         if !plan.diff.is_empty() {
             println!(
@@ -135,13 +130,18 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     if !plan.diff.is_empty() {
         append_upgrade_diff(&root, &labels, &plan.diff)?;
     }
+    // After the workspace's own upgrade is recorded: worktrees are a separate step.
+    let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::Write)?;
 
-    if plan.actions.is_empty() {
+    if plan.actions.is_empty() && worktree_changes.is_empty() {
         println!("Already up to date (template {}).", labels.to);
         return Ok(());
     }
     for action in &plan.actions {
         println!("  {}", action.describe());
+    }
+    for path in &worktree_changes {
+        println!("  worktree  {path}");
     }
     println!(
         "Upgraded from template {} to {}. Review with `git diff` and commit.",

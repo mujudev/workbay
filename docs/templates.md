@@ -9,7 +9,7 @@ wb template new mine          # inherits everything from "default"
 wb template show default      # see what you're inheriting
 ```
 
-`wb template new` writes a `template.toml` with `extends = "default"` and an empty `files/` directory. Add a file there to add it to every workspace, or to replace the inherited file with the same path. For example, `files/AGENTS.md.jinja` replaces the default `AGENTS.md`. You keep getting improvements to every file you didn't replace.
+`wb template new` writes a `template.toml` with `extends = "default"` and an empty `files/` directory. Add a file there to add it to every workspace, or to replace the inherited file with the same path. For example, `files/AGENTS.md.jinja` (or a plain `files/AGENTS.md`) replaces the default `AGENTS.md`. You keep getting improvements to every file you didn't replace.
 
 To change everything, copy the whole template instead: `wb template eject default --as mine`. A copy doesn't get workbay's updates.
 
@@ -19,9 +19,27 @@ To change everything, copy the whole template instead: `wb template eject defaul
 mine/
 ├── template.toml
 ├── files/               rendered into every workspace
-└── layers/
-    └── <layer>/         rendered only when the layer is enabled
+├── layers/
+│   └── <layer>/         rendered only when the layer is enabled
+└── worktree/
+    ├── files/           rendered into every new worktree
+    └── layers/
+        └── <layer>/     rendered into every new worktree when the layer is enabled
 ```
+
+### Worktree files
+
+Agents read instructions from the directory they start in. A worktree is a checkout of its own repo, so a session started inside one can miss the workspace's `AGENTS.md` and settings above it. Worktree files close that gap: `wb worktree new` renders them into each new worktree, and `wb upgrade` updates them in existing ones.
+
+The default template's `claude` layer adds two: a `CLAUDE.local.md` that tells the agent where the workspace is and to read its `AGENTS.md`, and a `.claude/settings.local.json` with the session-start hook that runs `wb brief`. A layer for another agent can do the same with that agent's files.
+
+Worktree files belong to workbay, not the repo:
+
+- They're hidden from git through the main clone's `.git/info/exclude`, which all its worktrees share, so they never show up as changes or block `wb worktree rm`.
+- A file the repo tracks is never overwritten; `wb worktree new` warns and skips it.
+- They're never written through a symlink.
+- Only worktrees under `worktrees/` get them, not ones you made elsewhere with `git worktree add`.
+- Changes made in a worktree survive `wb upgrade`. workbay remembers what it last wrote (in the clone's `.git/workbay/`). A file nobody changed takes the template's new version. A JSON file merges like [`.claude/settings.json`](upgrades.md), so permissions Claude Code saves to `settings.local.json` stay. Any other file you changed is kept, with a warning; delete it to get the template's version. A file that's already there when the worktree is created, like a `settings.local.json` copied from the main clone, is treated the same way.
 
 ### File names
 
@@ -39,6 +57,9 @@ mine/
 | `layers` | The workspace's layers, e.g. `{% if "claude" in layers %}`. |
 | `workbay_version` | The workbay version rendering the template. |
 | anything in `[vars]` | From your config, or `wb init --var key=value`. |
+| `workspace_root` | Worktree files only: the workspace's absolute path. |
+| `repo`, `branch` | Worktree files only: the worktree's repo and branch (`""` when detached). |
+| `worktree` | Worktree files only: the worktree's path in the workspace, like `worktrees/api/fix-login`. |
 
 An undefined variable is an error, so typos don't render as empty strings. Test optional ones with `{% if team is defined %}`.
 
@@ -61,7 +82,8 @@ default_layers = ["claude"]
 # Inherited files to leave out, as glob patterns on output paths.
 exclude = ["scripts/.gitkeep"]
 
-# One table per layer you add; its files go in layers/<name>/.
+# One table per layer you add; its files go in layers/<name>/, and its worktree files in
+# worktree/layers/<name>/.
 [layers.codex]
 description = "Codex: project config and prompts"
 

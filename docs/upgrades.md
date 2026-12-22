@@ -56,6 +56,8 @@ Later upgrades append to the file rather than replace it, so nothing is lost if 
 
 Layers: edit `layers` in `workbay.toml`, then run `wb upgrade`. Adding `"claude"` creates the Claude Code files. Removing a layer doesn't delete its files; the upgrade lists them for you to delete.
 
+Worktree files: `wb upgrade` also updates the template's [worktree files](templates.md#worktree-files) in every worktree under `worktrees/`, and lists them as `worktree  <path>`. It skips any the repo tracks, merges JSON files, and keeps other files someone changed. A clone it can't read is skipped with a warning. A worktree created before a layer had worktree files gets them this way.
+
 Variables: `wb upgrade --var key=value` changes a variable the workspace was created with and renders the template with the new value. Each file then follows its kind as above. For example, `wb upgrade --var branch_prefix=me` changes the prefix for future `wb worktree new` runs, merges the new `git push` permissions into `.claude/settings.json`, and puts the matching `AGENTS.md` change in `upgrade.diff`.
 
 Template: `template` in `workbay.toml` names the template. Point it at another one and run `wb upgrade --dry-run` to see what would change. Files the two templates share are compared as usual; files only the old one had are listed for review.

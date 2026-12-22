@@ -3,10 +3,15 @@
 //! A template is a directory:
 //!
 //! ```text
-//! template.toml      description, layers, inheritance, upgrade rules
-//! files/             rendered into every workspace
-//! layers/<layer>/    rendered when the layer is enabled
+//! template.toml               description, layers, inheritance, upgrade rules
+//! files/                      rendered into every workspace
+//! layers/<layer>/             rendered when the layer is enabled
+//! worktree/files/             rendered into every new worktree
+//! worktree/layers/<layer>/    rendered into every new worktree when the layer is enabled
 //! ```
+//!
+//! Worktree files see the workspace's variables plus `workspace_root`, `repo`, `branch`,
+//! and `worktree` (its path in the workspace).
 //!
 //! File names: a path component starting with `dot_` becomes `.` (`dot_claude` is
 //! `.claude`), and a `.jinja` suffix marks a `MiniJinja` template; the suffix is dropped.
@@ -35,6 +40,8 @@ static BUILTIN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/templates");
 const SPEC_FILE: &str = "template.toml";
 const FILES_DIR: &str = "files/";
 const LAYERS_DIR: &str = "layers/";
+const WORKTREE_FILES_DIR: &str = "worktree/files/";
+const WORKTREE_LAYERS_DIR: &str = "worktree/layers/";
 const JINJA_SUFFIX: &str = ".jinja";
 const DOT_PREFIX: &str = "dot_";
 const MAX_INHERITANCE: usize = 8;
@@ -102,6 +109,7 @@ impl UpgradeRules {
 pub struct Layer {
     pub description: String,
     files: SourceFiles,
+    worktree_files: SourceFiles,
 }
 
 /// A loaded template, with everything it inherits merged in.
@@ -117,6 +125,7 @@ pub struct Template {
     pub rules: UpgradeRules,
     exclude: Vec<String>,
     files: SourceFiles,
+    worktree_files: SourceFiles,
 }
 
 /// A rendered template: output path to file contents.
@@ -224,12 +233,6 @@ impl Template {
         layers: &[String],
         vars: &BTreeMap<String, toml::Value>,
     ) -> Result<Rendered> {
-        for layer in layers {
-            self.require_layer(layer)?;
-        }
-        let env = environment();
-        let context = render_context(vars, layers);
-        let exclude = glob_set(&self.exclude)?;
         let mut sets: Vec<&SourceFiles> = vec![&self.files];
         sets.extend(
             layers
@@ -237,10 +240,42 @@ impl Template {
                 .filter_map(|layer| self.layers.get(layer))
                 .map(|l| &l.files),
         );
+        self.render_sets(&sets, layers, vars)
+    }
+
+    /// Renders the files for one worktree: the base worktree files plus those of `layers`,
+    /// with `vars` (which should include the worktree variables) as template variables.
+    pub fn render_worktree(
+        &self,
+        layers: &[String],
+        vars: &BTreeMap<String, toml::Value>,
+    ) -> Result<Rendered> {
+        let mut sets: Vec<&SourceFiles> = vec![&self.worktree_files];
+        sets.extend(
+            layers
+                .iter()
+                .filter_map(|layer| self.layers.get(layer))
+                .map(|l| &l.worktree_files),
+        );
+        self.render_sets(&sets, layers, vars)
+    }
+
+    fn render_sets(
+        &self,
+        sets: &[&SourceFiles],
+        layers: &[String],
+        vars: &BTreeMap<String, toml::Value>,
+    ) -> Result<Rendered> {
+        for layer in layers {
+            self.require_layer(layer)?;
+        }
+        let env = environment();
+        let context = render_context(vars, layers);
+        let exclude = glob_set(&self.exclude)?;
 
         let mut files = BTreeMap::new();
         for set in sets {
-            for (source_path, contents) in set {
+            for (source_path, contents) in *set {
                 let (path, is_template) = output_path(source_path)?;
                 if exclude.is_match(&path) {
                     continue;
@@ -270,6 +305,19 @@ impl Template {
         let mut layers = BTreeMap::new();
         for (name, layer) in &self.layers {
             layers.insert(name.clone(), paths_of(&layer.files)?);
+        }
+        Ok((base, layers))
+    }
+
+    /// Like `output_paths`, for the files rendered into worktrees.
+    pub fn worktree_output_paths(&self) -> Result<(Vec<String>, LayerPaths)> {
+        let base = paths_of(&self.worktree_files)?;
+        let mut layers = BTreeMap::new();
+        for (name, layer) in &self.layers {
+            let paths = paths_of(&layer.worktree_files)?;
+            if !paths.is_empty() {
+                layers.insert(name.clone(), paths);
+            }
         }
         Ok((base, layers))
     }
@@ -365,7 +413,8 @@ pub fn create_child(name: &str, parent: &str, dest: &Path) -> Result<()> {
          # Inherited files to leave out, by output path.\n\
          # exclude = [\"scripts/.gitkeep\"]\n\
          \n\
-         # Describe a new layer; its files go in layers/<layer>/.\n\
+         # Describe a new layer; its files go in layers/<layer>/, and files for each new\n\
+         # worktree in worktree/layers/<layer>/ (worktree/files/ for every worktree).\n\
          # [layers.mylayer]\n\
          # description = \"What this layer adds\"\n\
          \n\
@@ -412,6 +461,7 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
             rules: UpgradeRules::default(),
             exclude: Vec::new(),
             files: BTreeMap::new(),
+            worktree_files: BTreeMap::new(),
         },
     };
     if !template.name.is_empty() {
@@ -433,49 +483,75 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
         }
     }
     for (layer, files) in parts.layer_files {
-        template
-            .layers
-            .entry(layer)
-            .or_default()
-            .files
-            .extend(files);
+        replace_files(&mut template.layers.entry(layer).or_default().files, files);
     }
+    for (layer, files) in parts.worktree_layer_files {
+        let layer = template.layers.entry(layer).or_default();
+        replace_files(&mut layer.worktree_files, files);
+    }
+    replace_files(&mut template.worktree_files, parts.worktree_files);
     template.rules.extend(parts.spec.upgrade);
     template.exclude.extend(parts.spec.exclude);
-    template.files.extend(parts.files);
+    replace_files(&mut template.files, parts.files);
     for layer in &template.default_layers {
         template.require_layer(layer)?;
     }
     Ok(template)
 }
 
+/// Adds a template's own files to the ones it inherits. Its file replaces an inherited
+/// one with the same output path, whichever has the `.jinja` suffix.
+fn replace_files(inherited: &mut SourceFiles, own: SourceFiles) {
+    let outputs: Vec<String> = own
+        .keys()
+        .filter_map(|source| output_path(source).ok().map(|(path, _)| path))
+        .collect();
+    inherited
+        .retain(|source, _| output_path(source).map_or(true, |(path, _)| !outputs.contains(&path)));
+    inherited.extend(own);
+}
+
 struct Parts {
     spec: Spec,
     files: SourceFiles,
     layer_files: BTreeMap<String, SourceFiles>,
+    worktree_files: SourceFiles,
+    worktree_layer_files: BTreeMap<String, SourceFiles>,
 }
 
 fn split_files(name: &str, raw: SourceFiles) -> Result<Parts> {
     let spec = parse_spec(name, &raw)?;
-    let mut files = BTreeMap::new();
-    let mut layer_files: BTreeMap<String, SourceFiles> = BTreeMap::new();
+    let mut parts = Parts {
+        spec,
+        files: BTreeMap::new(),
+        layer_files: BTreeMap::new(),
+        worktree_files: BTreeMap::new(),
+        worktree_layer_files: BTreeMap::new(),
+    };
     for (path, contents) in raw {
         if let Some(rest) = path.strip_prefix(FILES_DIR) {
-            files.insert(rest.to_owned(), contents);
+            parts.files.insert(rest.to_owned(), contents);
         } else if let Some(rest) = path.strip_prefix(LAYERS_DIR)
             && let Some((layer, file)) = rest.split_once('/')
         {
-            layer_files
+            parts
+                .layer_files
+                .entry(layer.to_owned())
+                .or_default()
+                .insert(file.to_owned(), contents);
+        } else if let Some(rest) = path.strip_prefix(WORKTREE_FILES_DIR) {
+            parts.worktree_files.insert(rest.to_owned(), contents);
+        } else if let Some(rest) = path.strip_prefix(WORKTREE_LAYERS_DIR)
+            && let Some((layer, file)) = rest.split_once('/')
+        {
+            parts
+                .worktree_layer_files
                 .entry(layer.to_owned())
                 .or_default()
                 .insert(file.to_owned(), contents);
         }
     }
-    Ok(Parts {
-        spec,
-        files,
-        layer_files,
-    })
+    Ok(parts)
 }
 
 fn parse_spec(name: &str, raw: &SourceFiles) -> Result<Spec> {
@@ -581,6 +657,7 @@ fn output_path(source_path: &str) -> Result<(String, bool)> {
     let path = parts.join("/");
     if path == manifest::FILE_NAME
         || path.starts_with(&format!("{}/", state::DIR_NAME))
+        || path == ".git"
         || path.starts_with(".git/")
     {
         bail!("templates can't write {path}: workbay manages it");
@@ -674,6 +751,9 @@ mod tests {
         assert!(output_path("../escape").is_err());
         assert!(output_path("workbay.toml").is_err());
         assert!(output_path("dot_workbay/state.toml").is_err());
+        // In a worktree, `.git` is a file pointing at the repo: replacing it redirects git.
+        assert!(output_path("dot_git").is_err());
+        assert!(output_path("dot_git/config").is_err());
     }
 
     #[test]
@@ -715,6 +795,38 @@ mod tests {
         assert!(!agents.contains("New branches get the prefix"));
         let gitignore = String::from_utf8(without.files[".gitignore"].clone()).unwrap();
         assert!(!gitignore.contains(".claude"));
+    }
+
+    #[test]
+    fn the_claude_layer_renders_worktree_files() {
+        let template = Template::load("default").unwrap();
+        let mut vars = vars("me");
+        for (key, value) in [
+            ("workspace_root", "/ws"),
+            ("repo", "api"),
+            ("branch", "me/fix"),
+            ("worktree", "worktrees/api/fix"),
+        ] {
+            vars.insert(key.to_owned(), toml::Value::from(value));
+        }
+        let with = template
+            .render_worktree(&["claude".to_owned()], &vars)
+            .unwrap();
+        let pointer = String::from_utf8(with.files["CLAUDE.local.md"].clone()).unwrap();
+        assert!(pointer.contains("`/ws/AGENTS.md`") && pointer.contains("`me/fix`"));
+        let settings: serde_json::Value =
+            serde_json::from_slice(&with.files[".claude/settings.local.json"]).unwrap();
+        assert_eq!(settings["env"]["WORKBAY_AUTHOR"], "claude");
+        assert!(
+            template
+                .render_worktree(&[], &vars)
+                .unwrap()
+                .files
+                .is_empty()
+        );
+        // Worktree files don't leak into the workspace.
+        let workspace = template.render(&["claude".to_owned()], &vars).unwrap();
+        assert!(!workspace.files.contains_key("CLAUDE.local.md"));
     }
 
     #[test]

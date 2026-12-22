@@ -219,6 +219,11 @@ pub fn user_name(dir: &Path) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
+/// Whether git tracks `path` (relative to `dir`, the top of a checkout).
+pub fn is_tracked(dir: &Path, path: &str) -> bool {
+    process::output(git(dir).args(["ls-files", "--", path])).is_ok_and(|out| !out.is_empty())
+}
+
 /// Whether a full ref name (like `refs/heads/main`) exists.
 pub fn ref_exists(dir: &Path, full_ref: &str) -> bool {
     process::succeeds(git(dir).args(["show-ref", "--verify", "--quiet", full_ref])).unwrap_or(false)

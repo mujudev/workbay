@@ -12,7 +12,8 @@ description: Manages multi-repo workspaces with the `wb` CLI, where each task ge
 ```text
 workbay.toml              the repos the workspace uses, and why
 repos/<repo>/             main clones, kept clean on the default branch
-worktrees/<repo>/<slug>/  one worktree per task; all edits happen here
+worktrees/<repo>/<slug>/  one worktree per task; all edits happen here. Files workbay adds
+                          (like CLAUDE.local.md) are hidden from git: don't commit them
 notes/plans/              plans; a plan's `repos:` frontmatter claims its worktrees
 ```
 

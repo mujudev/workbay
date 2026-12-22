@@ -16,6 +16,7 @@ mod state;
 mod template;
 mod ui;
 mod workspace;
+mod worktree_files;
 
 use std::env;
 use std::process::ExitCode;

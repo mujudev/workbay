@@ -246,6 +246,8 @@ fn custom_templates_inherit_and_override() {
         "# {{ name }}, my way\n",
     )
     .unwrap();
+    // A plain file replaces an inherited `.jinja` one with the same output path.
+    fs::write(template.join("files/AGENTS.md"), "# Plain rules\n").unwrap();
 
     env.wb(&env.path())
         .args(["template", "show", "mine"])
@@ -260,8 +262,9 @@ fn custom_templates_inherit_and_override() {
     let root = env.path().join("demo");
     assert_eq!(read(&root.join("EXTRA.md")), "# demo for core\n");
     assert_eq!(read(&root.join("README.md")), "# demo, my way\n");
+    assert_eq!(read(&root.join("AGENTS.md")), "# Plain rules\n");
     assert!(
-        root.join("AGENTS.md").exists(),
+        root.join("CLAUDE.md").exists(),
         "inherited files are missing"
     );
 

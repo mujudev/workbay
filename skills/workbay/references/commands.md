@@ -128,7 +128,8 @@ Bring the workspace up to date with its template, keeping your edits.
 
 Files the template owns (like CLAUDE.md) are overwritten, and .claude/settings.json is merged.
 Template changes to files the workspace owns (like AGENTS.md) aren't applied: they go to
-.workbay/upgrade.diff for you or an agent to fold in.
+.workbay/upgrade.diff for you or an agent to fold in. The template's worktree files are updated in
+every worktree under worktrees/, keeping changes made there.
 
 Usage: wb upgrade [OPTIONS]
 
@@ -260,7 +261,9 @@ Create a worktree for a branch or pull request, and print its path.
 
 The worktree goes in worktrees/<repo>/, named after the branch without your prefix and with each /
 turned into -. Gitignored files that match `worktree.copy` in your config (.env files by default)
-are copied from the main clone, and the install command for the repo's lockfile is suggested or run.
+are copied from the main clone, the template's worktree files (like CLAUDE.local.md, which points
+agents back to the workspace) are written and hidden from git, and the install command for the
+repo's lockfile is suggested or run.
 
 Usage: wb worktree new [OPTIONS] <REPO> [BRANCH]
 

@@ -14,7 +14,7 @@ use crate::config::{Config, InstallMode};
 use crate::git::Checkout;
 use crate::state::State;
 use crate::workspace::Workspace;
-use crate::{config, git, github, hooks, plans, process, shell, ui, workspace};
+use crate::{config, git, github, hooks, plans, process, shell, ui, workspace, worktree_files};
 
 pub fn run(command: &WorktreeCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -108,6 +108,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     };
 
     copy_ignored_files(&main, &path, &config)?;
+    write_worktree_files(workspace, &config, &args.repo, &branch, &path);
     install_dependencies(&path, &config, args)?;
     let relative = workspace.relative(&path);
     hooks::run(
@@ -133,6 +134,28 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     println!("{}", path.display());
     shell::request_cd(&path)?;
     Ok(())
+}
+
+/// Writes the template's worktree files. A failure leaves the worktree usable.
+fn write_worktree_files(
+    workspace: &Workspace,
+    config: &Config,
+    repo: &str,
+    branch: &str,
+    path: &Path,
+) {
+    let target = worktree_files::Target { repo, branch, path };
+    let result = worktree_files::Renderer::for_workspace(workspace, config).and_then(|renderer| {
+        worktree_files::install(workspace, &renderer, &target, worktree_files::Mode::Write)
+    });
+    match result {
+        Ok(written) => {
+            for file in written {
+                ui::note(format_args!("wrote {file}"));
+            }
+        }
+        Err(err) => ui::warn(format_args!("couldn't write the worktree files: {err:#}")),
+    }
 }
 
 fn find_plan(workspace: &Workspace, query: &str) -> Result<plans::Plan> {
@@ -407,6 +430,7 @@ pub fn remove_checked(
 
     let relative = workspace.relative(path);
     let shell_inside = env::current_dir().is_ok_and(|cwd| is_within(&cwd, path));
+    let files_key = worktree_files::key(workspace, repo, path);
     git::remove_worktree(
         main,
         path,
@@ -417,6 +441,9 @@ pub fn remove_checked(
         },
     )?;
     ui::note(format_args!("removed worktree {relative}"));
+    if let Some(key) = &files_key {
+        worktree_files::forget(workspace, repo, key);
+    }
     if let Some(branch) = &branch {
         // A safe delete keeps branches git doesn't consider merged (e.g. squash merges).
         if git::delete_branch_if_merged(main, branch) {

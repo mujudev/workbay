@@ -162,7 +162,9 @@ pub enum Command {
     ///
     /// Files the template owns (like CLAUDE.md) are overwritten, and .claude/settings.json
     /// is merged. Template changes to files the workspace owns (like AGENTS.md) aren't
-    /// applied: they go to .workbay/upgrade.diff for you or an agent to fold in.
+    /// applied: they go to .workbay/upgrade.diff for you or an agent to fold in. The
+    /// template's worktree files are updated in every worktree under worktrees/, keeping
+    /// changes made there.
     #[command(after_help = UPGRADE_EXAMPLES)]
     Upgrade(UpgradeArgs),
     /// Show every clone and worktree: branch, changes, ahead/behind, PR, owning plan.
@@ -341,8 +343,10 @@ pub enum WorktreeCommand {
     ///
     /// The worktree goes in worktrees/<repo>/, named after the branch without your prefix
     /// and with each / turned into -. Gitignored files that match `worktree.copy` in your
-    /// config (.env files by default) are copied from the main clone, and the install
-    /// command for the repo's lockfile is suggested or run.
+    /// config (.env files by default) are copied from the main clone, the template's
+    /// worktree files (like CLAUDE.local.md, which points agents back to the workspace) are
+    /// written and hidden from git, and the install command for the repo's lockfile is
+    /// suggested or run.
     #[command(visible_alias = "add", after_help = WORKTREE_NEW_EXAMPLES)]
     New(WorktreeNewArgs),
     /// Remove a worktree; refuses if work would be lost.

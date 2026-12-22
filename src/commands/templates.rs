@@ -84,6 +84,15 @@ fn show(name: &str) -> Result<()> {
             println!("  {path}  [{layer}]");
         }
     }
+    let (base, layers) = template.worktree_output_paths()?;
+    for path in base {
+        println!("  {path}  [worktree]");
+    }
+    for (layer, paths) in layers {
+        for path in paths {
+            println!("  {path}  [worktree, {layer}]");
+        }
+    }
     Ok(())
 }
 
