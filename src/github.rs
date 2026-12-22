@@ -55,7 +55,11 @@ impl PullRequest {
         Some(Self {
             number: number.to_owned(),
             state: state.to_owned(),
-            head: parts.next().map(str::to_owned),
+            // Only a full commit ID: it's passed to git later.
+            head: parts
+                .next()
+                .filter(|head| head.len() == 40 && head.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_owned),
         })
     }
 }

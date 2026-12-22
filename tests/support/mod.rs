@@ -107,7 +107,7 @@ impl Env {
         }
     }
 
-    fn vars(&self) -> Vec<(&'static str, String)> {
+    pub fn vars(&self) -> Vec<(&'static str, String)> {
         let root = self.path();
         vec![
             ("PATH", std::env::var("PATH").unwrap()),

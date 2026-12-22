@@ -27,7 +27,7 @@ fn render() -> Result<String> {
         workspace.name()
     );
 
-    let plans = plans::load_all(&workspace.plans_dir())?;
+    let plans = plans::load_all(&workspace.root)?;
     out.push_str("Open plans (notes/plans/):\n");
     let mut any_open = false;
     for plan in plans.iter().filter(|plan| plan.is_open()) {

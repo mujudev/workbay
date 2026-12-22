@@ -12,8 +12,13 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::workspace;
+
 /// The plan template's file name; never listed as a plan.
 pub const TEMPLATE_FILE: &str = "TEMPLATE.md";
+
+/// Where plans live, relative to the workspace root.
+pub const PLANS_DIR: &str = "notes/plans";
 
 const LOG_HEADING: &str = "Progress log";
 const STEPS_HEADING: &str = "Steps";
@@ -129,6 +134,22 @@ impl Plan {
         })
     }
 
+    /// Whether the plan's `repos:` block names this worktree by path, or by branch in the
+    /// same repo. Stricter than `owns`, for decisions that delete things: several repos'
+    /// worktrees can share a branch name.
+    pub fn claims(&self, repo: &str, worktree: &str, branch: Option<&str>) -> bool {
+        self.meta.repos.iter().flatten().any(|entry| {
+            let path_matches = entry
+                .worktree
+                .as_deref()
+                .is_some_and(|w| w.trim_end_matches('/') == worktree);
+            let branch_matches = branch.is_some()
+                && entry.branch.as_deref() == branch
+                && entry.repo.as_deref() == Some(repo);
+            path_matches || branch_matches
+        })
+    }
+
     /// Whether the plan's `repos:` block names this worktree path or branch.
     pub fn owns(&self, worktree: &str, branch: Option<&str>) -> bool {
         let Some(repos) = &self.meta.repos else {
@@ -145,14 +166,19 @@ impl Plan {
     }
 }
 
-/// Every plan in `dir`, sorted by file name (oldest first, given dated names).
-pub fn load_all(dir: &Path) -> Result<Vec<Plan>> {
+/// Every plan in the workspace at `root`, sorted by file name (oldest first, given dated
+/// names). A symlinked plan is listed with a problem, not read: workspace contents are
+/// untrusted, and a link could point anywhere.
+pub fn load_all(root: &Path) -> Result<Vec<Plan>> {
+    workspace::reject_symlinks(root, Path::new(PLANS_DIR))?;
+    let dir = root.join(PLANS_DIR);
     let mut plans = Vec::new();
-    let Ok(entries) = fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(&dir) else {
         return Ok(plans);
     };
     for entry in entries {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         let Some(file_name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             continue;
         };
@@ -160,8 +186,18 @@ pub fn load_all(dir: &Path) -> Result<Vec<Plan>> {
             || !path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
-            || !path.is_file()
         {
+            continue;
+        }
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            plans.push(Plan {
+                problem: Some("a symlink, which workbay doesn't follow".to_owned()),
+                ..parse(file_name, "")
+            });
+            continue;
+        }
+        if !file_type.is_file() {
             continue;
         }
         let text = fs::read_to_string(&path)
@@ -387,6 +423,12 @@ fn frontmatter_bounds(lines: &[&str]) -> Option<(usize, usize)> {
     Some((close + 1, close))
 }
 
+/// Whether `text` starts with YAML frontmatter.
+pub fn has_frontmatter(text: &str) -> bool {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    frontmatter_bounds(&lines).is_some()
+}
+
 /// Sets a top-level frontmatter field to `value`, keeping a trailing comment. Adds the
 /// field at the end of the frontmatter if it isn't there.
 pub fn set_field(text: &str, key: &str, value: &str) -> Result<String> {
@@ -601,12 +643,26 @@ pub fn owner(plans: &[Plan], worktree: &str, branch: Option<&str>) -> Option<Str
         .map(|best| format!("{} ({})", best.file_name, best.status()))
 }
 
-/// The plan that owns a worktree: the first open one that names it, else the first one.
-pub fn owning_plan<'a>(
+/// The plan that claims a worktree (see `Plan::claims`): the first open one, else the
+/// first one.
+pub fn claiming_plan<'a>(
     plans: &'a [Plan],
+    repo: &str,
     worktree: &str,
     branch: Option<&str>,
 ) -> Option<&'a Plan> {
+    let mut claimants = plans
+        .iter()
+        .filter(|plan| plan.claims(repo, worktree, branch));
+    let first = claimants.next()?;
+    if first.is_open() {
+        return Some(first);
+    }
+    Some(claimants.find(|plan| plan.is_open()).unwrap_or(first))
+}
+
+/// The plan that owns a worktree: the first open one that names it, else the first one.
+fn owning_plan<'a>(plans: &'a [Plan], worktree: &str, branch: Option<&str>) -> Option<&'a Plan> {
     let mut owners = plans.iter().filter(|plan| plan.owns(worktree, branch));
     let first = owners.next()?;
     if first.is_open() {

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::cli::CleanArgs;
+use crate::commands::plan;
 use crate::commands::worktree::{self, Safety};
 use crate::config::Config;
 use crate::git::Worktree;
@@ -30,7 +31,7 @@ struct Candidate {
 pub fn run(args: &CleanArgs) -> Result<()> {
     let workspace = Workspace::discover()?;
     let config = Config::load()?;
-    let plans = plans::load_all(&workspace.plans_dir())?;
+    let plans = plans::load_all(&workspace.root)?;
     let online = !args.offline && github::is_available();
     let candidates = find_candidates(&workspace, &plans, online)?;
 
@@ -151,7 +152,7 @@ fn judge(
     default_branch: Option<&str>,
 ) -> Option<Candidate> {
     let relative = workspace.relative(&worktree.path);
-    let plan = plans::owning_plan(plans, &relative, worktree.branch.as_deref());
+    let plan = plans::claiming_plan(plans, repo, &relative, worktree.branch.as_deref());
     let mut reasons = Vec::new();
     let mut safety = Safety::KeepWork;
     if let Some(plan) = plan
@@ -163,13 +164,11 @@ fn judge(
             plan.status()
         ));
     }
-    if let Some(pr) = pr.filter(|pr| pr.state == "MERGED") {
+    if let Some(pr) = pr.filter(|pr| merged_with_head(pr, &worktree.path)) {
         reasons.push(format!("pull request {} is merged", pr.number));
-        // After a squash merge the branch's commits aren't on any remote, but they're
-        // safe if the merged pull request's head is exactly this worktree's HEAD.
-        if pr.head.is_some() && pr.head.as_deref() == git::head(&worktree.path).ok().as_deref() {
-            safety = Safety::KeepChanges;
-        }
+        // After a squash merge the branch's commits aren't on any remote, but every one
+        // of them is in the merged pull request.
+        safety = Safety::KeepChanges;
     } else if let Some(default) = default_branch
         && let Some(branch) = &worktree.branch
         && moved_and_pushed(&worktree.path, branch)
@@ -192,10 +191,22 @@ fn judge(
     })
 }
 
+/// Whether `pr` is merged and holds every commit of the worktree: its head is HEAD, or
+/// comes after it. GitHub matches pull requests by branch name only, so a merged one can
+/// be an old pull request from an earlier branch with the same name.
+fn merged_with_head(pr: &PullRequest, path: &Path) -> bool {
+    let Some(pr_head) = pr.head.as_deref().filter(|_| pr.state == "MERGED") else {
+        return false;
+    };
+    git::head(path).is_ok_and(|head| head == pr_head) || git::is_ancestor(path, "HEAD", pr_head)
+}
+
 /// Whether the branch was pushed and has moved since it was created. A branch nobody
 /// committed to is also "in" the default branch, but there's nothing merged about it.
+/// "Pushed" is the branch's upstream setting, which outlives the remote branch: GitHub
+/// deletes merged branches, and fetches prune them.
 fn moved_and_pushed(path: &Path, branch: &str) -> bool {
-    if !git::has_upstream(path) {
+    if !git::has_push_target(path, branch) {
         return false;
     }
     let (Some(start), Ok(head)) = (git::branch_start(path, branch), git::head(path)) else {
@@ -204,25 +215,8 @@ fn moved_and_pushed(path: &Path, branch: &str) -> bool {
     start != head
 }
 
-/// Warns when the worktree has commits dated after its plan's last log entry.
 fn warn_unlogged(candidate: &Candidate) {
-    let (Some(plan), Some(default)) = (&candidate.plan, &candidate.default_branch) else {
-        return;
-    };
-    let Ok(dates) = git::commit_dates(&candidate.path, &format!("origin/{default}..HEAD")) else {
-        return;
-    };
-    let last = plan.log.last().map(|entry| entry.date.as_str());
-    let unlogged = dates
-        .iter()
-        .filter(|date| last.is_none_or(|last| date.as_str() > last))
-        .count();
-    if unlogged > 0 {
-        let stem = plan.file_name.trim_end_matches(".md");
-        ui::warn(format_args!(
-            "{}: {unlogged} commit(s) newer than the last progress log entry in notes/plans/{}; \
-             log what they did with `wb plan note {stem} \"...\"`",
-            candidate.relative, plan.file_name
-        ));
+    if let (Some(plan), Some(default)) = (&candidate.plan, &candidate.default_branch) {
+        plan::warn_unlogged(plan, &candidate.path, &candidate.relative, default);
     }
 }

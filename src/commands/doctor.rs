@@ -257,7 +257,7 @@ fn current_workspace(report: &mut Report, root: &std::path::Path, config: Option
             format_args!("not cloned: {}; run `wb sync`", missing.join(", ")),
         );
     }
-    match plans::load_all(&workspace.plans_dir()) {
+    match plans::load_all(&workspace.root) {
         Ok(plans) => {
             for plan in plans {
                 if let Some(problem) = plan.problem {

@@ -1,17 +1,19 @@
 //! `wb plan`: create, list, show, and update plans in `notes/plans/`.
 
 use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write as _;
+use std::path::{Component, Path};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::cli::PlanCommand;
+use crate::commands::vars;
 use crate::config::Config;
 use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
-use crate::{git, hooks, plans, ui, workspace};
+use crate::{git, hooks, plans, state, ui, workspace};
 
 pub fn run(command: &PlanCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -52,8 +54,7 @@ fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
     if path.exists() {
         bail!("notes/plans/{file_name} already exists");
     }
-    let template = fs::read_to_string(dir.join(plans::TEMPLATE_FILE))
-        .unwrap_or_else(|_| plans::FALLBACK_TEMPLATE.to_owned());
+    let template = read_template(workspace)?;
     let text = plans::instantiate(&template, title.trim(), &today, task);
     fs::write(&path, text).with_context(|| format!("couldn't write {}", path.display()))?;
     ui::note(format_args!("created notes/plans/{file_name}"));
@@ -63,12 +64,33 @@ fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
 
 /// The plan `query` names, among the workspace's plans.
 pub fn find(workspace: &Workspace, query: &str) -> Result<Plan> {
-    let all = plans::load_all(&workspace.plans_dir())?;
-    plans::resolve(&all, query).cloned()
+    let all = plans::load_all(&workspace.root)?;
+    let plan = plans::resolve(&all, query)?;
+    workspace::reject_symlinks(
+        &workspace.root,
+        Path::new(&format!("notes/plans/{}", plan.file_name)),
+    )?;
+    Ok(plan.clone())
+}
+
+/// The workspace's plan template, or the built-in one if it has none.
+fn read_template(workspace: &Workspace) -> Result<String> {
+    let relative = format!("notes/plans/{}", plans::TEMPLATE_FILE);
+    workspace::reject_symlinks(&workspace.root, Path::new(&relative))?;
+    match fs::read_to_string(workspace.root.join(&relative)) {
+        Ok(text) => Ok(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            Ok(plans::FALLBACK_TEMPLATE.to_owned())
+        }
+        Err(err) => Err(err).with_context(|| format!("couldn't read {relative}")),
+    }
 }
 
 /// Reads a plan, applies `change` to its text, and writes it back if it changed. Refuses
 /// to go through symlinks, and to write a plan whose frontmatter `change` broke.
+///
+/// Several agents can edit plans at once, so the whole read-change-write holds a lock,
+/// and the new text replaces the old in one rename: a reader never sees half a plan.
 pub fn edit(
     workspace: &Workspace,
     plan: &Plan,
@@ -76,6 +98,7 @@ pub fn edit(
 ) -> Result<()> {
     let relative = format!("notes/plans/{}", plan.file_name);
     workspace::reject_symlinks(&workspace.root, Path::new(&relative))?;
+    let _lock = lock_plans(workspace)?;
     let path = workspace.root.join(&relative);
     let text = fs::read_to_string(&path).with_context(|| format!("couldn't read {relative}"))?;
     let updated = change(&text).with_context(|| format!("couldn't update {relative}"))?;
@@ -89,7 +112,45 @@ pub fn edit(
     {
         bail!("updating {relative} would break its frontmatter ({problem}); nothing was written");
     }
-    fs::write(&path, updated).with_context(|| format!("couldn't write {relative}"))
+    let temp = path.with_file_name(format!(".{}.{}.tmp", plan.file_name, std::process::id()));
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(updated.as_bytes())
+                .and_then(|()| file.sync_all())
+        })
+        .and_then(|()| fs::rename(&temp, &path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written.with_context(|| format!("couldn't write {relative}"))
+}
+
+/// An exclusive lock for editing plans, released when the file is dropped. It lives in
+/// the workspace's `.git` directory so it never shows up as a change, or in `.workbay/`
+/// for a workspace without git.
+fn lock_plans(workspace: &Workspace) -> Result<File> {
+    let relative = if workspace.root.join(".git").is_dir() {
+        Path::new(".git").join("workbay-plans.lock")
+    } else {
+        Path::new(state::DIR_NAME).join("plans.lock")
+    };
+    workspace::reject_symlinks(&workspace.root, &relative)?;
+    let path = workspace.root.join(&relative);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("couldn't open {}", relative.display()))?;
+    file.lock()
+        .with_context(|| format!("couldn't lock {}", relative.display()))?;
+    Ok(file)
 }
 
 /// The author for a log entry: `--author` (or `WORKBAY_AUTHOR`), else git's `user.name`.
@@ -111,7 +172,12 @@ fn note(workspace: &Workspace, query: &str, message: &str, given: Option<&str>) 
     };
     edit(workspace, &plan, |text| {
         let text = plans::append_log(text, &entry);
-        plans::set_field(&text, "updated", &entry.date)
+        // A plan without frontmatter still gets its log entry.
+        if plans::has_frontmatter(&text) {
+            plans::set_field(&text, "updated", &entry.date)
+        } else {
+            Ok(text)
+        }
     })?;
     ui::note(format_args!("logged in notes/plans/{}", plan.file_name));
     Ok(())
@@ -147,6 +213,7 @@ fn done(
             .unwrap_or(default_message)
             .to_owned(),
     };
+    warn_unlogged_in(workspace, &plan);
     let mut outcome_empty = false;
     edit(workspace, &plan, |text| {
         outcome_empty = outcome_is_empty(workspace, text);
@@ -186,6 +253,59 @@ fn done(
     Ok(())
 }
 
+/// Warns about commits in the plan's worktrees that are newer than its last log entry,
+/// while there's still a chance to log them.
+fn warn_unlogged_in(workspace: &Workspace, plan: &Plan) {
+    for entry in plan.meta.repos.iter().flatten() {
+        let (Some(repo), Some(worktree)) = (entry.repo.as_deref(), entry.worktree.as_deref())
+        else {
+            continue;
+        };
+        // Plan contents are untrusted: only a real repo name, and a plain path under
+        // worktrees/.
+        let relative = Path::new(worktree.trim_end_matches('/'));
+        let is_plain_path = relative.starts_with("worktrees")
+            && relative
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)));
+        if vars::validate_name("repo", repo).is_err()
+            || !is_plain_path
+            || workspace::reject_symlinks(&workspace.root, relative).is_err()
+        {
+            continue;
+        }
+        let path = workspace.root.join(relative);
+        let main = workspace.repo_dir(repo);
+        if !path.is_dir() || !main.join(".git").exists() {
+            continue;
+        }
+        if let Ok(default) = git::default_branch(&main) {
+            warn_unlogged(plan, &path, &workspace.relative(&path), &default);
+        }
+    }
+}
+
+/// Warns when the worktree at `path` has commits, since the default branch, dated after
+/// the plan's last log entry. Dates are days, so same-day commits count as logged.
+pub fn warn_unlogged(plan: &Plan, path: &Path, relative: &str, default_branch: &str) {
+    let Ok(dates) = git::commit_dates(path, &format!("origin/{default_branch}..HEAD")) else {
+        return;
+    };
+    let last = plan.log.last().map(|entry| entry.date.as_str());
+    let unlogged = dates
+        .iter()
+        .filter(|date| last.is_none_or(|last| date.as_str() > last))
+        .count();
+    if unlogged > 0 {
+        let stem = plan.file_name.trim_end_matches(".md");
+        ui::warn(format_args!(
+            "{relative}: {unlogged} commit(s) newer than the last progress log entry in \
+             notes/plans/{}; log what they did with `wb plan note {stem} \"...\"`",
+            plan.file_name
+        ));
+    }
+}
+
 /// Whether the plan's Outcome section is missing, empty, or still the template's text.
 fn outcome_is_empty(workspace: &Workspace, text: &str) -> bool {
     let content = |text: &str| {
@@ -197,8 +317,7 @@ fn outcome_is_empty(workspace: &Workspace, text: &str) -> bool {
     if outcome.is_empty() {
         return true;
     }
-    let template = fs::read_to_string(workspace.plans_dir().join(plans::TEMPLATE_FILE))
-        .unwrap_or_else(|_| plans::FALLBACK_TEMPLATE.to_owned());
+    let template = read_template(workspace).unwrap_or_else(|_| plans::FALLBACK_TEMPLATE.to_owned());
     outcome == content(&template)
 }
 
@@ -212,7 +331,7 @@ struct Listed<'a> {
 }
 
 fn list(workspace: &Workspace, all: bool, json: bool) -> Result<()> {
-    let plans = plans::load_all(&workspace.plans_dir())?;
+    let plans = plans::load_all(&workspace.root)?;
     let shown: Vec<&Plan> = plans.iter().filter(|plan| all || plan.is_open()).collect();
     if json {
         let listed: Vec<Listed<'_>> = shown

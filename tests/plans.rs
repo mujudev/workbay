@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -251,10 +252,14 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
     let fresh = new("fresh", None);
     env.git(&fresh, &["push", "-q", "-u", "origin", "HEAD"]);
 
+    // `plan done` is when unlogged work still has a chance to be logged.
     env.wb(&root)
         .args(["plan", "done", "fix-login"])
         .assert()
-        .success();
+        .success()
+        .stderr(contains(
+            "worktrees/app/fix-login: 1 commit(s) newer than the last progress log entry",
+        ));
     env.wb(&root)
         .args(["plan", "done", "spike", "--abandoned"])
         .assert()
@@ -292,28 +297,56 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
 }
 
 #[test]
-fn clean_trusts_a_squash_merged_pull_request_only_at_its_head() {
+fn clean_trusts_a_merged_pull_request_only_for_the_worktrees_commits() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let env = Env::new();
     let (root, _) = workspace_with_plan(&env, "Unused");
-    let squashed = root.join("worktrees/app/squashed");
-    let moved = root.join("worktrees/app/moved");
-    for name in ["squashed", "moved"] {
+    let names = ["squashed", "behind", "moved", "reused"];
+    for name in names {
         env.wb(&root)
             .args(["worktree", "new", "app", name])
             .assert()
             .success();
     }
-    // Both branches have commits on no remote, as after a squash merge that deleted the
-    // remote branch. `moved` got another commit after its pull request merged.
-    commit(&env, &squashed, "a.txt", None);
-    commit(&env, &moved, "b.txt", None);
-    let squashed_head = env.git(&squashed, &["rev-parse", "HEAD"]).trim().to_owned();
-    let moved_pr_head = env.git(&moved, &["rev-parse", "HEAD"]).trim().to_owned();
-    commit(&env, &moved, "c.txt", None);
+    let dir = |name: &str| root.join("worktrees/app").join(name);
+    let head = |name: &str| {
+        env.git(&dir(name), &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
+    };
+    // Every branch has commits on no remote, as after a squash merge that deleted the
+    // remote branch.
+    // - squashed: HEAD is the merged pull request's head.
+    commit(&env, &dir("squashed"), "a.txt", None);
+    let squashed_pr = head("squashed");
+    // - behind: the pull request had one more commit than this worktree.
+    commit(&env, &dir("behind"), "b.txt", None);
+    commit(&env, &dir("behind"), "b2.txt", None);
+    let behind_pr = head("behind");
+    env.git(&dir("behind"), &["reset", "-q", "--hard", "HEAD~1"]);
+    // - moved: a commit after the pull request merged.
+    commit(&env, &dir("moved"), "c.txt", None);
+    let moved_pr = head("moved");
+    commit(&env, &dir("moved"), "c2.txt", None);
+    // - reused: the branch name had an old merged pull request; this is new work, pushed.
+    commit(&env, &dir("reused"), "d.txt", None);
+    env.git(&dir("reused"), &["push", "-q", "-u", "origin", "HEAD"]);
+    let reused_pr = "1".repeat(40);
 
     let gh = env.path().join("fake-gh");
+    let mut cases = String::new();
+    for (name, pr, sha) in [
+        ("squashed", 8, &squashed_pr),
+        ("behind", 9, &behind_pr),
+        ("moved", 10, &moved_pr),
+        ("reused", 11, &reused_pr),
+    ] {
+        let _ = writeln!(
+            cases,
+            "    b[0-9]*=tester/{name}) echo \"${{arg%%=*}} #{pr} MERGED {sha}\" ;;"
+        );
+    }
     fs::write(
         &gh,
         format!(
@@ -322,8 +355,7 @@ fn clean_trusts_a_squash_merged_pull_request_only_at_its_head() {
              [ \"$1 $2\" = \"api graphql\" ] || exit 1\n\
              for arg in \"$@\"; do\n\
                case \"$arg\" in\n\
-                 b[0-9]*=tester/squashed) echo \"${{arg%%=*}} #8 MERGED {squashed_head}\" ;;\n\
-                 b[0-9]*=tester/moved) echo \"${{arg%%=*}} #9 MERGED {moved_pr_head}\" ;;\n\
+             {cases}\
                  b[0-9]*=*) echo \"${{arg%%=*}} -\" ;;\n\
                esac\n\
              done\n"
@@ -339,11 +371,12 @@ fn clean_trusts_a_squash_merged_pull_request_only_at_its_head() {
         .success()
         .stderr(
             contains("worktrees/app/squashed (pull request #8 is merged)")
-                .and(contains("kept worktrees/app/moved"))
-                .and(contains("not on any remote")),
+                .and(contains("worktrees/app/behind (pull request #9 is merged)"))
+                .and(contains("worktrees/app/moved").not())
+                .and(contains("worktrees/app/reused").not()),
         );
-    assert!(!squashed.exists());
-    assert!(moved.exists());
+    assert!(!dir("squashed").exists() && !dir("behind").exists());
+    assert!(dir("moved").exists() && dir("reused").exists());
 
     // Offline, nothing is known to be merged.
     env.wb(&root)
@@ -352,4 +385,139 @@ fn clean_trusts_a_squash_merged_pull_request_only_at_its_head() {
         .assert()
         .success()
         .stderr(contains("nothing to clean"));
+}
+
+#[test]
+fn clean_only_trusts_a_plan_for_its_own_repo() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix api");
+    let web = env.upstream("web");
+    env.wb(&root)
+        .args(["repo", "add", web.to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-api"])
+        .assert()
+        .success();
+    // The same branch name in another repo, which the plan doesn't name.
+    env.wb(&root)
+        .args(["worktree", "new", "web", "fix"])
+        .assert()
+        .success();
+    let other = root.join("worktrees/web/fix");
+    commit(&env, &other, "w.txt", None);
+    env.git(&other, &["push", "-q", "-u", "origin", "HEAD"]);
+    assert!(read(&plan).contains("repo: app"));
+
+    env.wb(&root)
+        .args(["plan", "done", "fix-api"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["clean", "--offline"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/web/fix").not());
+    assert!(other.exists());
+}
+
+#[test]
+fn clean_finds_merged_branches_after_the_remote_deleted_them() {
+    let env = Env::new();
+    let (root, _) = workspace_with_plan(&env, "Unused");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "merged"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/merged");
+    commit(&env, &worktree, "m.txt", None);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    // Merged with a merge commit, then the remote branch is deleted, as GitHub does.
+    env.git(&worktree, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(
+        &worktree,
+        &["push", "-q", "origin", "--delete", "tester/merged"],
+    );
+    env.git(&root.join("repos/app"), &["fetch", "-q", "--prune"]);
+
+    env.wb(&root)
+        .args(["clean", "--offline"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/app/merged"));
+    assert!(!worktree.exists());
+}
+
+#[test]
+fn concurrent_notes_all_land_in_the_log() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Busy");
+    let children: Vec<_> = (0..12)
+        .map(|i| {
+            let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_wb"));
+            cmd.current_dir(&root)
+                .env_clear()
+                .envs(env.vars())
+                .args(["plan", "note", "busy", &format!("entry {i}")])
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    let text = read(&plan);
+    for i in 0..12 {
+        assert!(
+            text.contains(&format!("): entry {i}\n")),
+            "entry {i} is missing:\n{text}"
+        );
+    }
+}
+
+#[test]
+fn notes_work_on_a_plan_without_frontmatter() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let plan = root.join("notes/plans/2026-01-01-loose.md");
+    fs::write(&plan, "# Loose\n\nJust notes.\n").unwrap();
+    env.wb(&root)
+        .args(["plan", "note", "loose", "Tried X"])
+        .assert()
+        .success();
+    assert!(read(&plan).contains("## Progress log\n\n- "));
+    assert!(read(&plan).contains("(Test): Tried X\n"));
+}
+
+#[test]
+fn plans_and_the_template_are_never_read_through_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let outside = env.path().join("outside.md");
+    fs::write(&outside, "---\nstatus: active\n---\n# Secret\n").unwrap();
+    let plans = root.join("notes/plans");
+    symlink(&outside, plans.join("2026-01-01-linked.md")).unwrap();
+    env.wb(&root)
+        .args(["plan", "show", "linked"])
+        .assert()
+        .failure()
+        .stderr(contains("symlink"));
+    env.wb(&root)
+        .args(["plan", "ls", "--all"])
+        .assert()
+        .success()
+        .stdout(contains("Secret").not());
+
+    fs::remove_file(plans.join("2026-01-01-linked.md")).unwrap();
+    fs::remove_file(plans.join("TEMPLATE.md")).unwrap();
+    symlink(&outside, plans.join("TEMPLATE.md")).unwrap();
+    env.wb(&root)
+        .args(["plan", "new", "Anything"])
+        .assert()
+        .failure()
+        .stderr(contains("symlink"));
 }

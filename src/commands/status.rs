@@ -60,7 +60,7 @@ pub fn collect(workspace: &Workspace, network: Network) -> Result<Vec<Row>> {
     } else {
         network
     };
-    let plans = plans::load_all(&workspace.plans_dir())?;
+    let plans = plans::load_all(&workspace.root)?;
     let repos = workspace.cloned_repos()?;
     let lists = parallel::map(&repos, parallel::MAX_JOBS, |repo| {
         git::worktrees(&workspace.repo_dir(repo))

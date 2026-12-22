@@ -163,9 +163,9 @@ wb clean
 
 `wb plan done` sets the plan's `status`, logs it, and reminds you to fill in its Outcome section. Plans stay where they are, so links to them keep working.
 
-`wb clean` removes every worktree whose work is finished: its plan is done or abandoned, its pull request is merged (it asks GitHub through `gh`, unless `--offline`), or its pushed branch is already in the default branch. To remove one worktree, use `wb worktree rm billing-api fix-rounding`.
+`wb clean` removes every worktree whose work is finished: the plan that records it is done or abandoned, its merged pull request holds all its commits (it asks GitHub through `gh`, unless `--offline`), or its pushed branch is already in the default branch, even after the remote deleted it. A plan counts only for the worktrees its `repos:` block names by path, or by branch in the same repo. To remove one worktree, use `wb worktree rm billing-api fix-rounding`.
 
-Both refuse if the worktree has uncommitted changes or commits that aren't on any remote; `wb worktree rm --force` overrides that. The one exception is a squash-merged pull request: its commits aren't on any remote anymore, so `wb clean` removes the worktree only when the pull request's head is exactly the worktree's HEAD. Afterwards the local branch is deleted if git considers it merged, and kept otherwise (squash merges, for example), with a note on how to delete it.
+Both refuse if the worktree has uncommitted changes or commits that aren't on any remote; `wb worktree rm --force` overrides that. The one exception is a squash-merged pull request: its commits aren't on any remote anymore, but `wb clean` knows they're safe when the merged pull request's head is the worktree's HEAD or comes after it. `wb plan done` warns about commits newer than the plan's last log entry, so you can log them first. Afterwards the local branch is deleted if git considers it merged, and kept otherwise (squash merges, for example), with a note on how to delete it.
 
 `wb repo rm <name>` removes a repo the workspace no longer needs. It runs the same checks on the main clone, and refuses while the repo still has worktrees.
 

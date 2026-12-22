@@ -464,7 +464,7 @@ fn list(workspace: &Workspace, repo: Option<&str>, json: bool) -> Result<()> {
         }
         None => workspace.cloned_repos()?,
     };
-    let plans = plans::load_all(&workspace.plans_dir())?;
+    let plans = plans::load_all(&workspace.root)?;
     let mut listed = Vec::new();
     for repo in &repos {
         for worktree in git::worktrees(&workspace.repo_dir(repo))?

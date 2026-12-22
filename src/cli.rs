@@ -191,11 +191,11 @@ pub enum Command {
     Plan(PlanCommand),
     /// Remove worktrees whose work is finished: branch merged, or plan done.
     ///
-    /// A worktree is finished when its owning plan is done or abandoned, its pull request
-    /// is merged (asked of GitHub through gh, unless --offline), or its pushed branch is
-    /// already in the default branch. Removal refuses, as `wb worktree rm` does, when work
-    /// would be lost; a squash-merged branch counts as pushed when its pull request's head
-    /// is the worktree's HEAD.
+    /// A worktree is finished when the plan that records it is done or abandoned, its
+    /// merged pull request holds all its commits (asked of GitHub through gh, unless
+    /// --offline), or its pushed branch is already in the default branch. Removal refuses,
+    /// as `wb worktree rm` does, when work would be lost; commits in a merged pull request
+    /// count as safe even after a squash merge.
     #[command(after_help = CLEAN_EXAMPLES)]
     Clean(CleanArgs),
     /// Push the workspace to its remote, creating a private GitHub repo the first time.

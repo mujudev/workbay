@@ -181,13 +181,15 @@ pub fn head(dir: &Path) -> Result<String> {
     process::output(git(dir).args(["rev-parse", "HEAD"]))
 }
 
-/// Whether the current branch has an upstream (it was pushed or tracks a remote branch).
-pub fn has_upstream(dir: &Path) -> bool {
-    process::succeeds(git(dir).args(["rev-parse", "--abbrev-ref", "@{upstream}"])).unwrap_or(false)
+/// Whether `branch` has an upstream configured (it was pushed with `-u`, or tracks a
+/// remote branch), even if the remote branch has since been deleted and pruned.
+pub fn has_push_target(dir: &Path, branch: &str) -> bool {
+    let key = format!("branch.{branch}.merge");
+    process::succeeds(git(dir).args(["config", "--get", &key])).unwrap_or(false)
 }
 
 /// Whether `commit` is an ancestor of (or the same as) `of`. Both are revisions workbay
-/// builds itself, like `HEAD` and `origin/main`, never user input.
+/// builds itself, like `HEAD` and `origin/main`, or full commit IDs it has checked.
 pub fn is_ancestor(dir: &Path, commit: &str, of: &str) -> bool {
     process::succeeds(git(dir).args(["merge-base", "--is-ancestor", commit, of])).unwrap_or(false)
 }
