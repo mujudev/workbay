@@ -11,7 +11,7 @@ workbay is a Rust CLI (`wb`) that scaffolds and manages multi-repo workspaces fo
 ## Rules
 
 - Follow the [Google Rust style guide](https://google.github.io/styleguide/rustguide.html); CONTRIBUTING.md lists the rules tools don't enforce. clippy runs pedantic with warnings as errors.
-- Every user-visible behavior gets an integration test in `tests/` (see `tests/support/mod.rs` for the isolated environment). Bug fixes start with a failing test. Tests never touch the network: use local bare repos (`Env::upstream`).
+- Every user-visible behavior gets an integration test in `tests/` that meets the criteria in CONTRIBUTING.md's Tests section (isolated through `tests/support/mod.rs`, black box, one behavior, deterministic). Bug fixes start with a failing test. Tests never touch the network: use local bare repos (`Env::upstream`) and `Env::fake_gh`.
 - Help text lives in `src/cli.rs` and is snapshotted by `tests/help.rs`. After changing it, run `INSTA_UPDATE=always cargo test --test help` and check the diff in `tests/snapshots/`, then `just skill-reference` to regenerate the skill's command reference.
 - Workspace contents are untrusted (a workspace can be someone else's repo): validate names before they become paths, put `--` before positional `git` arguments, and call `workspace::reject_symlinks` before reading or writing workspace files.
 - Data goes to stdout; notes, warnings, and errors go to stderr through `src/ui.rs`.

@@ -71,10 +71,22 @@ scripts/               the commit-message check, and the GitHub settings script
 
 ## Tests
 
-- Unit tests live next to the code (`#[cfg(test)] mod tests`).
-- Integration tests in `tests/` run `wb` in temporary directories with an isolated home, config, and git identity, against local bare repos (see `tests/support/mod.rs`). They never touch the network or your real config. Add one for every user-visible behavior.
+- Unit tests live next to the code (`#[cfg(test)] mod tests`) and cover pure logic: parsing, merging, classifying.
+- Integration tests in `tests/` run the real `wb` binary and cover everything a user can see. Add one for every user-visible behavior.
 - For a bug, write the failing test first.
-- `tests/help.rs` snapshots every command's `--help`. After changing help text in `src/cli.rs`, run `just snapshots` (or `INSTA_UPDATE=always cargo test --test help`) and review the change to `tests/snapshots/` like any other diff. Then run `just skill-reference`: the Agent Skill's `skills/workbay/references/commands.md` is the output of `wb help --all`, and a test fails when it's out of date.
+- `tests/help.rs` snapshots the `--help` of every command in `wb help --all`. After changing help text in `src/cli.rs`, run `just snapshots` (or `INSTA_UPDATE=always cargo test --test help`) and review the change to `tests/snapshots/` like any other diff. Then run `just skill-reference`: the Agent Skill's `skills/workbay/references/commands.md` is the output of `wb help --all`, and a test fails when it's out of date.
+
+Every integration test meets these criteria:
+
+- **Isolated.** It runs through `Env` (`tests/support/mod.rs`): its own temporary directory, home, config, and git identity, with local bare repos as remotes. It never touches the network, your config, or a real GitHub login. Outside tools are faked: `Env::fake_gh` for GitHub, `Env::script` for anything else on `PATH`.
+- **Black box.** It asserts what a user sees: the exit status, stdout (data), stderr (messages), files, and git state. Use `--json` output when the structure matters.
+- **One behavior.** Its name is a sentence about that behavior (`clean_finds_merged_branches_after_the_remote_deleted_them`, not `test_clean_2`). Steps in one test are fine when each builds on the one before; unrelated error cases get their own test.
+- **Proves the negative.** After a refusal or a dry run, it checks that nothing changed.
+- **Fails clearly.** One condition per assertion, with the actual value in the message (`assert!(text.contains(x), "{text}")`). Match whole lines or distinctive paths, not short words that can appear elsewhere ("moved" is in "removed").
+- **Deterministic.** No sleeps, no wall-clock dates, no dependence on test order. A check that can't run says so (`SKIPPED: ...` on stderr) instead of passing silently.
+- **Shared setup.** Helpers used by more than one file belong in `tests/support/`.
+
+Security rules (names validated before they become paths, `--` before git arguments, no reading or writing through symlinks) each get a test that tries to break them. Tests assume a Unix system: workbay doesn't support Windows yet.
 
 ## Commit messages
 
