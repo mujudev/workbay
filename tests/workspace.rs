@@ -16,7 +16,10 @@ fn init_creates_a_committed_workspace() {
         .assert()
         .success()
         .stdout(contains("demo"))
-        .stderr(contains("created workspace"));
+        .stderr(contains("created workspace"))
+        // Nothing teaches agents wb yet, and gh is missing: say what to do about both.
+        .stderr(contains("  wb skill install "))
+        .stderr(contains("  wb doctor "));
     let root = env.path().join("demo");
     for file in [
         "AGENTS.md",

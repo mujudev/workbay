@@ -6,12 +6,12 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 
 use crate::cli::InitArgs;
-use crate::commands::{backup, vars};
+use crate::commands::{backup, skill, vars};
 use crate::config::Config;
 use crate::state::State;
 use crate::template::Template;
 use crate::workspace::Workspace;
-use crate::{git, hooks, manifest, shell, state, ui};
+use crate::{git, github, hooks, manifest, shell, state, ui};
 
 pub fn run(args: &InitArgs) -> Result<()> {
     let config = Config::load()?;
@@ -107,6 +107,14 @@ pub fn run(args: &InitArgs) -> Result<()> {
     }
     ui::note("  wb repo add <url> --why \"...\"    clone the repos you need");
     ui::note("  wb worktree new <repo> <topic>   start a task in its own worktree");
+    if skill::installed().is_empty() {
+        ui::note("  wb skill install                 teach your coding agents to use wb");
+    }
+    if !github::is_available() || !github::is_authenticated() {
+        ui::note(
+            "  wb doctor                        check your setup (gh isn't installed or logged in)",
+        );
+    }
     Ok(())
 }
 

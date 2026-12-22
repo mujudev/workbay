@@ -33,6 +33,8 @@ https://github.com/mujudev/workbay/tree/main/examples/tools
 2. Read README.md for goals and current status.
 3. Read the plan relevant to your task in `notes/plans/`.
 4. Check `notes/references/` before searching the web for something we've already collected.
+
+`wb` runs this workspace: `wb help --all` prints every command and flag, and `wb <command> --help` explains one.
 {% if "claude" in layers %}
 
 The user runs `/catchup` for a full briefing and `/wrap` to close out a session. Both live in `.claude/commands/`.
@@ -70,6 +72,7 @@ Shell commands run in Claude Code's sandbox, which can't read credentials (`~/.s
 Several agents may be working in this workspace at once. Worktrees keep them apart.
 
 - **Check first.** Run `wb status` before starting repo work. Don't touch a worktree that another plan owns (the PLAN column).
+- **Clones and worktrees go through `wb`:** never `git worktree add`, `git worktree remove`, `git clone`, or `gh pr checkout` yourself. `wb repo add`, `wb worktree new`, `wb worktree rm`, and `wb clean` also record who owns what, copy `.env` files, and keep everything where `wb status` can see it.
 - **One task, one worktree.** Create one with `wb worktree new <repo> <topic> --plan <plan>`.{% if branch_prefix %} New branches get the prefix `{{ branch_prefix }}/` (`{{ branch_prefix }}/<topic>`).{% endif %} For someone else's PR, use `wb worktree new <repo> --pr <number>` (works for forks too). An existing branch name is checked out as is.
 - **Record it.** `--plan` adds the repo, branch, and worktree path to the `repos:` block of your plan; without it, add them by hand. That's how `wb status` and other agents know who owns what.
 - **Never commit, switch branches, or edit tracked files in `repos/<repo>`.** It stays clean on the default branch so `wb sync` can keep it current and new worktrees start from a fresh base. Untracked files like `.env` belong there: new worktrees copy them.

@@ -779,8 +779,20 @@ mod tests {
             serde_json::from_slice(&with.files[".claude/settings.json"]).unwrap();
         let allow = settings["permissions"]["allow"].as_array().unwrap();
         assert!(allow.iter().any(|v| v == "Bash(git push origin me/*)"));
+        // Clones and worktrees go through wb, so doing them with git directly needs a yes.
+        assert!(allow.iter().any(|v| v == "Bash(git worktree list*)"));
+        for bypass in [
+            "Bash(git worktree*)",
+            "Bash(git clone*)",
+            "Bash(gh repo clone*)",
+            "Bash(gh pr checkout*)",
+        ] {
+            assert!(!allow.iter().any(|v| v == bypass), "{bypass} is allowed");
+        }
         let agents = String::from_utf8(with.files["AGENTS.md"].clone()).unwrap();
         assert!(agents.starts_with("# demo: agent operating manual"));
+        assert!(agents.contains("`wb help --all`"), "{agents}");
+        assert!(agents.contains("never `git worktree add`"), "{agents}");
         assert!(agents.contains("/catchup"));
         assert!(agents.contains("`me/<topic>`"));
 

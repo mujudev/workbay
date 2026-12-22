@@ -47,6 +47,7 @@ A plan argument is its file name or the slug after the date (`fix-login`).
 ## Rules
 
 - Read state with `--json`, not the tables. Results go to stdout, and notes and errors to stderr. `wb` exits 0 on success and 1 on failure.
+- Clone and make worktrees with `wb`, not `git clone`, `git worktree add`, or `gh pr checkout`: `wb` also records ownership, copies `.env` files, and keeps worktrees where `wb status` and `wb clean` see them.
 - Never commit, switch branches, or edit tracked files in `repos/<repo>`: `wb sync` and new worktrees depend on it staying clean. Untracked files like `.env` belong there, so new worktrees can copy them.
 - `wb worktree rm` and `wb repo rm` refuse when work would be lost. Pass `--force` only when the user says to.
 - `wb backup` pushes the workspace to GitHub, creating a repo the first time. Run it only when asked.

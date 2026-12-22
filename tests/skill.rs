@@ -112,6 +112,20 @@ fn install_project_refuses_a_symlink() {
 }
 
 #[test]
+fn init_suggests_the_skill_only_when_none_is_installed() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["skill", "install", "--target", "claude"])
+        .assert()
+        .success();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .assert()
+        .success()
+        .stderr(contains("wb skill install").not());
+}
+
+#[test]
 fn doctor_reports_whether_the_skill_is_current() {
     let env = Env::new();
     env.wb(&env.path())
