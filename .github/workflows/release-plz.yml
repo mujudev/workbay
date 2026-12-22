@@ -12,10 +12,12 @@
 #
 # They use the RELEASE_PLZ_TOKEN secret (a personal access token) instead of GITHUB_TOKEN,
 # because pushes made with GITHUB_TOKEN don't start other workflows: CI wouldn't run on
-# the release PR, and the tag wouldn't start the release. Only the publishing job gets
-# CARGO_REGISTRY_TOKEN. crates.io's trusted publishing config names this file and the
-# `release` environment, so renaming either breaks publishing (RELEASING.md, "Trusted
-# publishing").
+# the release PR, and the tag wouldn't start the release. The publishing job stores no
+# crates.io token: it runs in the `release` environment (only main can use it), and
+# release-plz trades the job's OIDC token for a crates.io token that expires in 30
+# minutes (trusted publishing). crates.io's trusted publishing config names this file and
+# the `release` environment, so renaming either breaks publishing (RELEASING.md,
+# "Trusted publishing").
 
 name: Release-plz
 
@@ -32,9 +34,11 @@ jobs:
     if: github.repository_owner == 'mujudev' && vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: release
     permissions:
       contents: write
       pull-requests: read
+      id-token: write # trusted publishing to crates.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +50,6 @@ jobs:
           command: release
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   release-plz-pr:
     name: Open release PR
