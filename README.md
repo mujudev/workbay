@@ -13,7 +13,7 @@ billing-api  main              repos/billing-api                   0        -0 +
 billing-api  you/fix-rounding  worktrees/billing-api/fix-rounding  2        no upstream   -             2026-12-08-fix-rounding-in-invoices.md (draft)
 ```
 
-It works with any agent that reads `AGENTS.md`, and ships an optional Claude Code layer: permissions, a session-start briefing, and `/catchup` and `/wrap` commands. It doesn't assume a task tracker, wiki, or notes app; you describe yours in `AGENTS.md`.
+It works with any agent that reads `AGENTS.md`, and ships an optional Claude Code layer: permissions, a session-start briefing, reminders to log unlogged commits, and `/catchup` and `/wrap` commands. It doesn't assume a task tracker, wiki, or notes app; you describe yours in `AGENTS.md`.
 
 **Status: beta.** workbay stays below 1.0 while its commands settle. Until then, a release that breaks commands, flags, `--json` output, config, or templates bumps the minor version (0.1 → 0.2), and the changelog marks those changes as breaking. Other releases bump the patch version (0.1.0 → 0.1.1).
 

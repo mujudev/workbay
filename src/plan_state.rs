@@ -3,6 +3,7 @@
 //! review, blocked, idle. Used by `wb status --by-plan` and `wb brief`.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::str::FromStr;
 
 use serde::Serialize;
@@ -175,6 +176,25 @@ pub fn describe_unclaimed(row: &Row) -> String {
         "{}: no plan claims it; add it to its plan's `repos:` block, or remove it",
         row.path
     )
+}
+
+/// The worktree under `worktrees/` that `dir` is in, if any.
+pub fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {
+    let dir = dir.canonicalize().ok()?;
+    let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
+    if !dir.starts_with(&worktrees) {
+        return None;
+    }
+    rows.iter()
+        .filter(|row| !row.main_clone && !row.missing)
+        .filter_map(|row| {
+            let path = workspace.root.join(&row.path).canonicalize().ok()?;
+            (path.starts_with(&worktrees) && dir.starts_with(&path))
+                .then_some((path.as_os_str().len(), row))
+        })
+        // Nested worktrees: the innermost one.
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, row)| row)
 }
 
 /// Every drift message for `views`, then one for each worktree no plan claims.

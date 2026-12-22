@@ -11,15 +11,19 @@ use serde::Serialize;
 
 use crate::cli::PlanCommand;
 use crate::commands::status::{self, Network};
-use crate::commands::vars;
+use crate::commands::{plan_hook, vars};
 use crate::config::Config;
 use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
 use crate::{git, hooks, json, plan_state, plans, state, ui, workspace};
 
 pub fn run(command: &PlanCommand) -> Result<ExitCode> {
+    // Before finding the workspace: a hook finds its own, and never fails.
+    if let PlanCommand::Check { hook: true, .. } = command {
+        return Ok(plan_hook::run());
+    }
     let workspace = Workspace::discover()?;
-    if let PlanCommand::Check { plan } = command {
+    if let PlanCommand::Check { plan, .. } = command {
         return check(&workspace, plan.as_deref());
     }
     let result = match command {

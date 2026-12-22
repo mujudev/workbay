@@ -470,13 +470,19 @@ Check where plans and git disagree, and say how to fix each one.
 
 Looks for commits newer than a plan's last progress log entry, done plans with work on no remote,
 plans naming worktrees that don't exist, plan edits not committed to the workspace, and worktrees no
-plan claims. Offline. Exits 1 when it finds any, so scripts and agent hooks can act on it.
+plan claims. Offline. Exits 1 when it finds any, so scripts can act on it.
 
-Usage: wb plan check [PLAN]
+Usage: wb plan check [OPTIONS] [PLAN]
 
 Arguments:
   [PLAN]
           Only this plan (default: every plan, and worktrees no plan claims)
+
+Options:
+      --hook
+          Run as an agent hook: read the hook's JSON from stdin and remind about unlogged commits.
+          On `Stop`, exit 2 with the reminder on stderr, once per new commit; on `PreCompact`, print
+          instructions for the summary and exit 0. Never fails
 ```
 
 ## wb clean

@@ -779,6 +779,12 @@ mod tests {
             serde_json::from_slice(&with.files[".claude/settings.json"]).unwrap();
         let allow = settings["permissions"]["allow"].as_array().unwrap();
         assert!(allow.iter().any(|v| v == "Bash(git push origin me/*)"));
+        for event in ["Stop", "PreCompact"] {
+            let command = settings["hooks"][event][0]["hooks"][0]["command"]
+                .as_str()
+                .unwrap_or_else(|| panic!("no {event} hook: {settings}"));
+            assert!(command.ends_with("wb plan check --hook"), "{command}");
+        }
         // Clones and worktrees go through wb, so doing them with git directly needs a yes.
         assert!(allow.iter().any(|v| v == "Bash(git worktree list*)"));
         for bypass in [
@@ -853,6 +859,12 @@ mod tests {
         let settings: serde_json::Value =
             serde_json::from_slice(&with.files[".claude/settings.local.json"]).unwrap();
         assert_eq!(settings["env"]["WORKBAY_AUTHOR"], "claude");
+        for event in ["SessionStart", "Stop", "PreCompact"] {
+            assert!(
+                settings["hooks"][event][0]["hooks"][0]["command"].is_string(),
+                "no {event} hook: {settings}"
+            );
+        }
         assert!(
             template
                 .render_worktree(&[], &vars)

@@ -7,7 +7,6 @@
 use std::collections::HashMap;
 use std::env;
 use std::fmt::Write as _;
-use std::path::Path;
 
 use anyhow::Result;
 
@@ -55,7 +54,7 @@ fn render() -> Result<String> {
     let worktree = rows
         .as_ref()
         .ok()
-        .and_then(|rows| current_worktree(&workspace, rows, &here));
+        .and_then(|rows| plan_state::current_worktree(&workspace, rows, &here));
     let Some(row) = worktree else {
         let drift = plan_state::findings(&views, &unclaimed);
         return Ok(workspace_brief(
@@ -74,25 +73,6 @@ fn render() -> Result<String> {
         .collect();
     let drift = plan_state::findings(&mine, &[]);
     Ok(worktree_brief(&workspace, &plans, row, &state, &drift))
-}
-
-/// The worktree under `worktrees/` that `dir` is in, if any.
-fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {
-    let dir = dir.canonicalize().ok()?;
-    let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
-    if !dir.starts_with(&worktrees) {
-        return None;
-    }
-    rows.iter()
-        .filter(|row| !row.main_clone && !row.missing)
-        .filter_map(|row| {
-            let path = workspace.root.join(&row.path).canonicalize().ok()?;
-            (path.starts_with(&worktrees) && dir.starts_with(&path))
-                .then_some((path.as_os_str().len(), row))
-        })
-        // Nested worktrees: the innermost one.
-        .max_by_key(|(len, _)| *len)
-        .map(|(_, row)| row)
 }
 
 fn workspace_brief(

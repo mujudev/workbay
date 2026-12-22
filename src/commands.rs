@@ -11,6 +11,7 @@ pub mod help;
 pub mod init;
 pub mod nav;
 pub mod plan;
+pub mod plan_hook;
 pub mod repo;
 pub mod skill;
 pub mod status;
