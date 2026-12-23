@@ -31,7 +31,7 @@ mine/
 
 Agents read instructions from the directory they start in. A worktree is a checkout of its own repo, so a session started inside one can miss the workspace's `AGENTS.md` and settings above it. Worktree files close that gap: `wb worktree new` renders them into each new worktree, and `wb upgrade` updates them in existing ones.
 
-The default template's `claude` layer adds two: a `CLAUDE.local.md` that tells the agent where the workspace is and to read its `AGENTS.md`, and a `.claude/settings.local.json` with the same hooks as the workspace: `wb brief` when a session starts, and `wb plan check --hook` when it stops or compacts. A layer for another agent can do the same with that agent's files.
+The default template's `claude` layer adds two: a `CLAUDE.local.md` that tells the agent where the workspace is and to read its `AGENTS.md`, and a `.claude/settings.local.json` with the workspace's permissions (and sandbox, with `claude-sandbox`) and hooks: `wb brief` when a session starts, and `wb plan check --hook` when it stops or compacts. A session started in a worktree doesn't read the workspace's `.claude/settings.json`, so without them it would run with none of the workspace's rules. Relative paths in the worktree file mean the worktree, so it also denies reading the workspace's `.env` files by absolute path, and pre-approves the workspace's `scripts/`, not the repo's. A layer for another agent can do the same with that agent's files.
 
 Worktree files belong to workbay, not the repo:
 

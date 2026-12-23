@@ -210,10 +210,15 @@ pub fn unlogged_commits(
     default_branch: &str,
 ) -> usize {
     let last = plan.log.last().map(|entry| entry.date.as_str());
+    // A record is "<head> <date> <entries> <plan file>": it holds while the log is as it
+    // was then, with the same last date and number of entries. A new entry, even one
+    // written by hand the same day, outdates it. (Records from before the count was kept
+    // have three fields, and are checked by date alone.)
     if let Some(record) = records::get(workspace, repo, records::LOGGED, path) {
-        let mut fields = record.splitn(3, ' ');
-        if let (Some(head), Some(date), Some(file)) = (fields.next(), fields.next(), fields.next())
+        let (head, date, entries, file) = parse_logged(&record);
+        if !head.is_empty()
             && Some(date) == last
+            && entries.is_none_or(|entries| entries == plan.log.len())
             && file == plan.file_name
             && git::is_ancestor(path, head, "HEAD")
         {
@@ -227,11 +232,33 @@ pub fn unlogged_commits(
         .count()
 }
 
+/// A `logged` record's fields: HEAD, date, number of entries (if recorded), plan file.
+fn parse_logged(record: &str) -> (&str, &str, Option<usize>, &str) {
+    let fields: Vec<&str> = record.splitn(4, ' ').collect();
+    match fields.as_slice() {
+        [head, date, entries, file] if entries.parse::<usize>().is_ok() => {
+            (head, date, entries.parse().ok(), file)
+        }
+        [head, date, _, ..] => {
+            let file = record.splitn(3, ' ').nth(2).unwrap_or_default();
+            (head, date, None, file)
+        }
+        _ => ("", "", None, ""),
+    }
+}
+
 /// Records each worktree's HEAD as logged by the plan's entry dated `date`, after a
 /// `wb plan note` or `wb plan done`. Best effort: without the record, the date rule
 /// applies.
 pub fn record_logged(workspace: &Workspace, plan_file: &str, date: &str) {
     let Ok(plans) = plans::load_all(&workspace.root) else {
+        return;
+    };
+    let Some(entries) = plans
+        .iter()
+        .find(|plan| plan.file_name == plan_file)
+        .map(|plan| plan.log.len())
+    else {
         return;
     };
     for repo in workspace.cloned_repos().unwrap_or_default() {
@@ -246,10 +273,29 @@ pub fn record_logged(workspace: &Workspace, plan_file: &str, date: &str) {
                 continue;
             }
             if let Ok(head) = git::head(&worktree.path) {
-                let value = format!("{} {date} {plan_file}", head.trim());
+                let value = format!("{} {date} {entries} {plan_file}", head.trim());
                 let _ = records::set(workspace, &repo, records::LOGGED, &worktree.path, &value);
             }
         }
+    }
+}
+
+/// Records the HEAD of one worktree `plan` just claimed as logged by its latest entry:
+/// its commits so far predate the claim. Only this worktree: the plan's others may
+/// have commits still to log.
+pub fn record_claimed(workspace: &Workspace, plan: &Plan, repo: &str, path: &Path) {
+    let Some(last) = plan.log.last() else {
+        return;
+    };
+    if let Ok(head) = git::head(path) {
+        let value = format!(
+            "{} {} {} {}",
+            head.trim(),
+            last.date,
+            plan.log.len(),
+            plan.file_name
+        );
+        let _ = records::set(workspace, repo, records::LOGGED, path, &value);
     }
 }
 

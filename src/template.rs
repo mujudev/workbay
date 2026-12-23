@@ -178,6 +178,11 @@ impl Classifier {
         })
     }
 
+    /// The scaffolds of the types the template declares, which are managed by default.
+    pub fn scaffolds(&self) -> &[String] {
+        &self.scaffolds
+    }
+
     pub fn classify(&self, path: &str) -> FileClass {
         if self.managed.is_match(path) {
             FileClass::Managed
@@ -954,9 +959,66 @@ mod tests {
                 .files
                 .is_empty()
         );
-        // Worktree files don't leak into the workspace.
-        let workspace = template.render(&["claude".to_owned()], &vars).unwrap();
-        assert!(!workspace.files.contains_key("CLAUDE.local.md"));
+        // A session started in the worktree doesn't read the workspace's
+        // .claude/settings.json, so the worktree file carries its permissions (and
+        // sandbox, with that layer), with paths that mean the workspace: relative rules
+        // in the worktree file are relative to the worktree.
+        let strings = |value: &serde_json::Value| -> Vec<String> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect()
+        };
+        for layers in [
+            vec!["claude".to_owned()],
+            vec!["claude".to_owned(), "claude-sandbox".to_owned()],
+        ] {
+            let worktree: serde_json::Value = serde_json::from_slice(
+                &template.render_worktree(&layers, &vars).unwrap().files[".claude/settings.local.json"],
+            )
+            .unwrap();
+            let workspace: serde_json::Value = serde_json::from_slice(
+                &template.render(&layers, &vars).unwrap().files[".claude/settings.json"],
+            )
+            .unwrap();
+            let (mine, theirs) = (&worktree["permissions"], &workspace["permissions"]);
+            assert_eq!(mine["ask"], theirs["ask"], "{layers:?}");
+            let mut deny = strings(&theirs["deny"]);
+            deny.extend([
+                "Read(//ws/**/.env)".to_owned(),
+                "Read(//ws/**/.env.*)".to_owned(),
+            ]);
+            let mut mine_deny = strings(&mine["deny"]);
+            mine_deny.sort();
+            deny.sort();
+            assert_eq!(mine_deny, deny, "{layers:?}");
+            // The workspace's scripts, not the repo's.
+            let mut allow: Vec<String> = strings(&theirs["allow"])
+                .into_iter()
+                .filter(|rule| !rule.contains("scripts/"))
+                .collect();
+            allow.push("Bash(/ws/scripts/*)".to_owned());
+            assert_eq!(strings(&mine["allow"]), allow, "{layers:?}");
+            assert_eq!(worktree["sandbox"], workspace["sandbox"], "{layers:?}");
+        }
+        // Valid JSON whatever the workspace path.
+        vars.insert(
+            "workspace_root".to_owned(),
+            toml::Value::from("/odd \"dir\"\\x"),
+        );
+        let odd: serde_json::Value = serde_json::from_slice(
+            &template
+                .render_worktree(&["claude".to_owned()], &vars)
+                .unwrap()
+                .files[".claude/settings.local.json"],
+        )
+        .unwrap();
+        assert!(
+            strings(&odd["permissions"]["deny"])
+                .contains(&"Read(//odd \"dir\"\\x/**/.env)".to_owned())
+        );
     }
 
     #[test]

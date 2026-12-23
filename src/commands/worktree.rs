@@ -15,7 +15,8 @@ use crate::git::Checkout;
 use crate::state::State;
 use crate::workspace::Workspace;
 use crate::{
-    config, git, github, hooks, json, plans, process, shell, ui, workspace, worktree_files,
+    config, git, github, hooks, json, plan_state, plans, process, shell, ui, workspace,
+    worktree_files,
 };
 
 pub fn run(command: &WorktreeCommand) -> Result<()> {
@@ -192,6 +193,11 @@ fn record_in_plan(
     let name = &found.file_name;
     match result {
         Ok(()) if added => {
+            // The worktree's commits so far predate the claim. Recording its HEAD as
+            // logged makes every later commit count as unlogged, even one made the day the
+            // plan was created, which the dates alone can't tell apart from its first log
+            // entry.
+            plan_state::record_claimed(workspace, found, repo, &workspace.root.join(relative));
             ui::note(format_args!("recorded it in notes/plans/{name}"));
             ui::note(format_args!(
                 "log progress with `wb plan note {} \"<what happened, what's next>\"`",

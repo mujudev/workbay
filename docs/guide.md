@@ -71,7 +71,7 @@ repos:
     pr:
 ```
 
-The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, writes the template's [worktree files](templates.md#worktree-files) (with the Claude Code layer, a `CLAUDE.local.md` and a session-start hook that point an agent started there back to the workspace), then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
+The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, writes the template's [worktree files](templates.md#worktree-files) (with the Claude Code layer, a `CLAUDE.local.md` that points an agent started there back to the workspace, and the workspace's permissions and hooks), then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
 
 As the work goes, log it:
 

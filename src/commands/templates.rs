@@ -62,6 +62,7 @@ fn show(name: &str) -> Result<()> {
     for (name, doc_type) in &template.types {
         println!("  {name}: {}/  {}", doc_type.dir, doc_type.description);
     }
+    let scaffolds = template.classifier()?.scaffolds().join(", ");
     println!();
     ui::heading("Upgrade rules");
     let rules = &template.rules;
@@ -77,7 +78,9 @@ fn show(name: &str) -> Result<()> {
         };
         println!("  {kind}: {list}");
     }
-    println!("  scaffolds of the document types above: managed, unless a rule matches");
+    if !scaffolds.is_empty() {
+        println!("  managed unless a rule above matches (document type scaffolds): {scaffolds}");
+    }
     println!("  everything else: owned by the workspace");
     println!();
     let (base, layers) = template.output_paths()?;

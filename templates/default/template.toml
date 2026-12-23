@@ -31,7 +31,7 @@ description = "Agent-ready workspace: AGENTS.md, notes, plans, and a repo/worktr
 default_layers = ["claude"]
 
 [layers.claude]
-description = "Claude Code: CLAUDE.md, .claude/settings.json (permissions, a session-start brief, and reminders to log commits), /catchup, /wrap, an engineer agent, and in each worktree a CLAUDE.local.md and the same hooks, pointing back to the workspace"
+description = "Claude Code: CLAUDE.md, .claude/settings.json (permissions, a session-start brief, and reminders to log commits), /catchup, /wrap, an engineer agent, and in each worktree a CLAUDE.local.md and the same permissions and hooks, pointing back to the workspace"
 
 [layers.claude-sandbox]
 description = "With the claude layer: run Claude Code's shell commands in its sandbox, which can't read your credentials"

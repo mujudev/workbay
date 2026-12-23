@@ -128,7 +128,12 @@ fn status_by_plan_lists_each_plans_drift() {
             .collect()
     };
     assert_eq!(drift("Unlogged"), ["unlogged_commits"], "{json}");
-    assert_eq!(drift("Shipped"), ["merged_but_open"], "{json}");
+    // Its commit was never logged either: it's newer than the worktree's start.
+    assert_eq!(
+        drift("Shipped"),
+        ["merged_but_open", "unlogged_commits"],
+        "{json}"
+    );
     assert_eq!(drift("Finished"), ["unpushed_work"], "{json}");
     assert_eq!(drift("Gone"), ["missing_worktree"], "{json}");
     assert_eq!(drift("Unsaved"), ["unsaved_edits"], "{json}");
@@ -253,4 +258,64 @@ fn a_worktree_another_plan_claims_isnt_missing() {
         .args(["plan", "check"])
         .assert()
         .stdout(contains("doesn't exist").not());
+}
+
+#[test]
+fn commits_on_the_day_a_plan_starts_count_as_unlogged() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    // "Plan created." is dated today, and so is the commit: the date alone can't tell
+    // which came first.
+    new_plan(&env, &root, "Today");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "today", "--plan", "today"])
+        .assert()
+        .success();
+    save_plans(&env, &root);
+    env.wb(&root).args(["plan", "check"]).assert().success();
+    commit(&env, &root.join("worktrees/app/today"), "a.txt", None);
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("1 commit"));
+}
+
+#[test]
+fn claiming_another_worktree_keeps_the_first_ones_unlogged_commits() {
+    let env = Env::new();
+    let (root, _) = workspace_with_unlogged_commit(&env);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "second", "--plan", "unlogged"])
+        .assert()
+        .success();
+    save_plans(&env, &root);
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("worktrees/app/unlogged: 1 commit"));
+}
+
+#[test]
+fn a_log_entry_written_by_hand_the_same_day_counts() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let plan = new_plan(&env, &root, "Today");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "today", "--plan", "today"])
+        .assert()
+        .success();
+    commit(&env, &root.join("worktrees/app/today"), "a.txt", None);
+    let date = read(&plan)
+        .lines()
+        .find_map(|line| line.strip_prefix("created: ").map(str::to_owned))
+        .unwrap();
+    set(
+        &plan,
+        "Plan created.\n",
+        &format!("Plan created.\n- {date}: Added a.txt; next: tests.\n"),
+    );
+    save_plans(&env, &root);
+    env.wb(&root).args(["plan", "check"]).assert().success();
 }
