@@ -3,7 +3,7 @@
 //! A template is a directory:
 //!
 //! ```text
-//! template.toml               description, layers, inheritance, upgrade rules
+//! template.toml               description, layers, document types, inheritance, upgrade rules
 //! files/                      rendered into every workspace
 //! layers/<layer>/             rendered when the layer is enabled
 //! worktree/files/             rendered into every new worktree
@@ -33,6 +33,7 @@ use minijinja::syntax::SyntaxConfig;
 use minijinja::{Environment, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 
+use crate::doc_types::{self, TypeSpec, Types};
 use crate::{config, manifest, state};
 
 static BUILTIN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/templates");
@@ -74,6 +75,7 @@ struct Spec {
     extends: Option<String>,
     default_layers: Option<Vec<String>>,
     layers: BTreeMap<String, LayerSpec>,
+    types: BTreeMap<String, TypeSpec>,
     exclude: Vec<String>,
     upgrade: UpgradeRules,
 }
@@ -123,6 +125,9 @@ pub struct Template {
     pub default_layers: Vec<String>,
     pub layers: BTreeMap<String, Layer>,
     pub rules: UpgradeRules,
+    /// Document types, the plan type included (see `doc_types`).
+    pub types: Types,
+    type_specs: BTreeMap<String, TypeSpec>,
     exclude: Vec<String>,
     files: SourceFiles,
     worktree_files: SourceFiles,
@@ -159,6 +164,8 @@ pub struct Classifier {
     managed: GlobSet,
     merge: GlobSet,
     init_only: GlobSet,
+    /// Document type scaffolds: managed unless a rule says otherwise.
+    scaffolds: Vec<String>,
 }
 
 impl Classifier {
@@ -167,6 +174,7 @@ impl Classifier {
             managed: glob_set(&rules.managed)?,
             merge: glob_set(&rules.merge)?,
             init_only: glob_set(&rules.init_only)?,
+            scaffolds: Vec::new(),
         })
     }
 
@@ -177,6 +185,8 @@ impl Classifier {
             FileClass::Merge
         } else if self.init_only.is_match(path) {
             FileClass::InitOnly
+        } else if self.scaffolds.iter().any(|scaffold| scaffold == path) {
+            FileClass::Managed
         } else {
             FileClass::Owned
         }
@@ -186,7 +196,15 @@ impl Classifier {
 impl Template {
     /// Loads the template called `name`, yours first, then the built-in ones.
     pub fn load(name: &str) -> Result<Self> {
-        load_inherited(name, Lookup::UserFirst, 0)
+        let mut template = load_inherited(name, Lookup::UserFirst, 0)?;
+        let exclude = glob_set(&template.exclude)?;
+        let files: Vec<String> = paths_of(&template.files)?
+            .into_iter()
+            .filter(|path| !exclude.is_match(path))
+            .collect();
+        template.types = doc_types::resolve(&template.type_specs, &files)
+            .with_context(|| format!("template '{name}': invalid [types]"))?;
+        Ok(template)
     }
 
     /// The layers to render: the template's defaults (or `configured`, when set), plus
@@ -323,7 +341,16 @@ impl Template {
     }
 
     pub fn classifier(&self) -> Result<Classifier> {
-        Classifier::new(&self.rules)
+        let mut classifier = Classifier::new(&self.rules)?;
+        // Only the types this template (or one it extends) declares: in a template without
+        // [types.plan], notes/plans/TEMPLATE.md is an ordinary file the workspace owns.
+        classifier.scaffolds = self
+            .types
+            .iter()
+            .filter(|(name, _)| self.type_specs.contains_key(*name))
+            .map(|(_, doc_type)| doc_type.scaffold())
+            .collect();
+        Ok(classifier)
     }
 }
 
@@ -418,6 +445,15 @@ pub fn create_child(name: &str, parent: &str, dest: &Path) -> Result<()> {
          # [layers.mylayer]\n\
          # description = \"What this layer adds\"\n\
          \n\
+         # Add a document type, or change an inherited one (only the fields you set).\n\
+         # `wb new <type> \"Title\"` copies its scaffold, files/<dir>/TEMPLATE.md.\n\
+         # [types.research]\n\
+         # description = \"What we found out, with the date and source\"\n\
+         # dir = \"notes/research\"\n\
+         # file_name = \"{{date}}-{{slug}}\"   # or \"{{number}}-{{slug}}\": 0001-..., 0002-...\n\
+         # required = [\"created\"]       # frontmatter fields its documents need\n\
+         # strict = false                # true: gaps are failures in strict checks\n\
+         \n\
          # Upgrade rules, added to the inherited ones.\n\
          # [upgrade]\n\
          # managed = []\n\
@@ -459,6 +495,8 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
             default_layers: Vec::new(),
             layers: BTreeMap::new(),
             rules: UpgradeRules::default(),
+            types: Types::new(),
+            type_specs: BTreeMap::new(),
             exclude: Vec::new(),
             files: BTreeMap::new(),
             worktree_files: BTreeMap::new(),
@@ -490,6 +528,9 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
         replace_files(&mut layer.worktree_files, files);
     }
     replace_files(&mut template.worktree_files, parts.worktree_files);
+    for (name, spec) in parts.spec.types {
+        template.type_specs.entry(name).or_default().extend(spec);
+    }
     template.rules.extend(parts.spec.upgrade);
     template.exclude.extend(parts.spec.exclude);
     replace_files(&mut template.files, parts.files);

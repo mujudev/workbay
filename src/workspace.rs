@@ -59,10 +59,6 @@ impl Workspace {
         self.root.join("worktrees")
     }
 
-    pub fn plans_dir(&self) -> PathBuf {
-        self.root.join("notes").join("plans")
-    }
-
     pub fn require_clone(&self, repo: &str) -> Result<PathBuf> {
         vars::validate_name("repo", repo)?;
         let dir = self.repo_dir(repo);

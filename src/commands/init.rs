@@ -57,6 +57,7 @@ pub fn run(args: &InitArgs) -> Result<()> {
         template: template.name.clone(),
         layers: layers.clone(),
         vars: template_vars,
+        types: template.types.clone(),
     };
     state.save(&root)?;
     state::write_baseline(&root, &rendered)?;

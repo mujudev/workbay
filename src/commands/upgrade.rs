@@ -125,6 +125,7 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
         template: template.name.clone(),
         layers,
         vars: template_vars,
+        types: template.types.clone(),
     }
     .save(&root)?;
     if !plan.diff.is_empty() {

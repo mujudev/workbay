@@ -65,6 +65,12 @@ Examples:
   wb worktree rm api fix-login       by worktree directory
   wb worktree rm api you/fix-login   by branch";
 
+const NEW_EXAMPLES: &str = "\
+Examples:
+  wb new --list                         the workspace's document types
+  wb new plan \"Fix rounding in invoices\"  the same as `wb plan new`
+  wb new plan \"Fix rounding\" --task https://tracker.example.com/ENG-42";
+
 const PLAN_NEW_EXAMPLES: &str = "\
 Examples:
   wb plan new \"Fix rounding in invoices\"
@@ -191,6 +197,14 @@ pub enum Command {
     /// Create, list, or remove worktrees (one per task).
     #[command(subcommand, visible_alias = "wt")]
     Worktree(WorktreeCommand),
+    /// Create a document from its type's scaffold (a plan, ...), and print its path.
+    ///
+    /// The workspace's template defines the document types: where each type's documents
+    /// live, how they're named, and the scaffold, <dir>/TEMPLATE.md, that a new one starts
+    /// from. The title goes in its first heading (and `title:`, if the scaffold has one),
+    /// and today's date replaces each YYYY-MM-DD.
+    #[command(after_help = NEW_EXAMPLES)]
+    New(NewArgs),
     /// Create, list, show, and update plans in notes/plans/.
     #[command(subcommand)]
     Plan(PlanCommand),
@@ -414,9 +428,30 @@ pub struct WorktreeNewArgs {
     pub plan: Option<String>,
 }
 
+#[derive(Debug, Args)]
+pub struct NewArgs {
+    /// The document type (see --list).
+    #[arg(value_name = "TYPE", required_unless_present = "list")]
+    pub doc_type: Option<String>,
+    /// The document's title.
+    #[arg(required_unless_present = "list")]
+    pub title: Option<String>,
+    /// Link to the task in your tracker, in the `task:` field.
+    #[arg(long, value_name = "URL")]
+    pub task: Option<String>,
+    /// List the workspace's document types instead.
+    #[arg(long, conflicts_with_all = ["doc_type", "title", "task"])]
+    pub list: bool,
+    /// With --list, print JSON.
+    #[arg(long, requires = "list")]
+    pub json: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum PlanCommand {
     /// Create notes/plans/YYYY-MM-DD-<title>.md from the plan template, and print its path.
+    ///
+    /// The same as `wb new plan`.
     #[command(after_help = PLAN_NEW_EXAMPLES)]
     New {
         /// Plan title.

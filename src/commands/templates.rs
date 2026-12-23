@@ -58,6 +58,11 @@ fn show(name: &str) -> Result<()> {
         println!("  {layer}{default}: {}", info.description);
     }
     println!();
+    ui::heading("Document types");
+    for (name, doc_type) in &template.types {
+        println!("  {name}: {}/  {}", doc_type.dir, doc_type.description);
+    }
+    println!();
     ui::heading("Upgrade rules");
     let rules = &template.rules;
     for (kind, patterns) in [
@@ -72,6 +77,7 @@ fn show(name: &str) -> Result<()> {
         };
         println!("  {kind}: {list}");
     }
+    println!("  scaffolds of the document types above: managed, unless a rule matches");
     println!("  everything else: owned by the workspace");
     println!();
     let (base, layers) = template.output_paths()?;

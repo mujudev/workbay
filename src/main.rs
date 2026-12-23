@@ -3,6 +3,7 @@
 mod cli;
 mod commands;
 mod config;
+mod doc_types;
 mod git;
 mod github;
 mod hooks;
@@ -52,6 +53,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Sync(args) => commands::sync::run(args)?,
         Command::Repo(command) => commands::repo::run(command)?,
         Command::Worktree(command) => commands::worktree::run(command)?,
+        Command::New(args) => commands::new::run(args)?,
         Command::Plan(command) => return commands::plan::run(command),
         Command::Clean(args) => commands::clean::run(args)?,
         Command::Backup(args) => commands::backup::run(args)?,

@@ -10,6 +10,7 @@ pub mod external;
 pub mod help;
 pub mod init;
 pub mod nav;
+pub mod new;
 pub mod plan;
 pub mod plan_hook;
 pub mod repo;

@@ -11,11 +11,11 @@ use serde::Serialize;
 
 use crate::cli::PlanCommand;
 use crate::commands::status::{self, Network};
-use crate::commands::{plan_hook, vars};
+use crate::commands::{new, plan_hook, vars};
 use crate::config::Config;
 use crate::plans::{LogEntry, Plan};
 use crate::workspace::Workspace;
-use crate::{git, hooks, json, plan_state, plans, state, ui, workspace};
+use crate::{doc_types, git, hooks, json, plan_state, plans, state, ui, workspace};
 
 pub fn run(command: &PlanCommand) -> Result<ExitCode> {
     // Before finding the workspace: a hook finds its own, and never fails.
@@ -52,25 +52,9 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
     result.map(|()| ExitCode::SUCCESS)
 }
 
+/// `wb plan new` is `wb new plan`.
 fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
-    let slug = plans::slugify(title);
-    if slug.is_empty() {
-        bail!("the plan title needs at least one letter or digit");
-    }
-    let today = plans::today();
-    let dir = workspace.plans_dir();
-    fs::create_dir_all(&dir)?;
-    let file_name = format!("{today}-{slug}.md");
-    let path = dir.join(&file_name);
-    if path.exists() {
-        bail!("notes/plans/{file_name} already exists");
-    }
-    let template = read_template(workspace)?;
-    let text = plans::instantiate(&template, title.trim(), &today, task);
-    fs::write(&path, text).with_context(|| format!("couldn't write {}", path.display()))?;
-    ui::note(format_args!("created notes/plans/{file_name}"));
-    println!("{}", path.display());
-    Ok(())
+    new::create(workspace, doc_types::PLAN, title, task).map(|_| ())
 }
 
 /// The plan `query` names, among the workspace's plans.

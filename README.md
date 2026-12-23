@@ -106,7 +106,8 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
 | `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
 | `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |
-| `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md`; list open plans (`--all`, `--json`). |
+| `wb new <type> "<title>"` | Create a document from its type's scaffold, like a plan; `--list` shows the workspace's types. Templates define the types. |
+| `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md` (the same as `wb new plan`); list open plans (`--all`, `--json`). |
 | `wb plan check [<plan>]` | Where plans and git disagree: unlogged commits, unsaved plan edits, worktrees no plan claims, and more. Exits 1 if it finds any. |
 | `wb plan note <plan> "<text>"`, `wb plan show <plan>` | Log progress in a plan, with a date and author; show its status, worktrees, open steps, and latest entries (`--json`). |
 | `wb plan done <plan>` | Mark a plan done (`--abandoned`), log it, and run your hooks. |
@@ -135,6 +136,8 @@ To make it yours, create a template that inherits from the default and override 
 wb template new mine                 # ~/.config/workbay/templates/mine/
 wb init my-project --template mine   # or set `template = "mine"` in your config
 ```
+
+A template also defines the workspace's document types, like plans: where each type's documents live, how they're named, and the scaffold `wb new <type> "<title>"` starts from.
 
 When the template changes, because you upgraded workbay or edited your own template, `wb upgrade` brings each workspace up to date. It overwrites files the template owns, merges `.claude/settings.json`, and never touches files the workspace owns, like `AGENTS.md`: the template's changes to those go to `.workbay/upgrade.diff` for you or an agent to fold in.
 

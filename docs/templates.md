@@ -87,6 +87,15 @@ exclude = ["scripts/.gitkeep"]
 [layers.codex]
 description = "Codex: project config and prompts"
 
+# One table per document type (see below). An inherited type changes only in the
+# fields you set.
+[types.research]
+description = "What we found out, with the date and source"
+dir = "notes/research"
+file_name = "{date}-{slug}"
+required = ["created"]
+strict = false
+
 # How `wb upgrade` treats files, as glob patterns on output paths. These add to the
 # inherited rules. `*` stays within a directory; `**` crosses directories.
 [upgrade]
@@ -98,6 +107,26 @@ init_only = []                    # created once, never touched again
 Files that match no rule belong to the workspace. `wb upgrade` creates them if they're missing, and otherwise writes the template's changes to `.workbay/upgrade.diff` instead of touching them. That's right for files people edit, like `AGENTS.md`. Mark a file `managed` only if workspaces shouldn't edit it.
 
 `merge` suits settings files where the template and the workspace both add entries. Objects merge key by key, and lists of plain values merge as sets: the template's additions and removals apply, and the workspace's own entries stay. Values both sides changed are left alone and reported in `upgrade.diff`.
+
+## Document types
+
+A document type is a kind of document the workspace keeps, like plans or research notes. `wb new <type> "<title>"` creates one, and `wb new --list` shows the workspace's types. Each `[types.<name>]` table sets:
+
+| Field | Meaning |
+|---|---|
+| `dir` | Where its documents live, relative to the workspace root, outside `.git`, `.workbay`, `repos/`, and `worktrees/`. Each type has its own directory. |
+| `file_name` | How new documents are named, without `.md`. `{date}` is today, `{slug}` comes from the title, and `{number}` counts up from the highest number in the directory (`0001`, `0002`, ...). It needs `{slug}` or `{number}`, and only fixed text can come before `{number}` (`adr-{number}-{slug}`, not `{date}-{number}`). Default: `{date}-{slug}`. |
+| `required` | Frontmatter fields every document of the type needs, with a value. |
+| `strict` | Whether gaps are failures, not warnings, in strict checks. Default: `false`. |
+| `description` | One line, shown by `wb new --list` and `wb template show`. |
+
+The scaffold is always `<dir>/TEMPLATE.md` (or `TEMPLATE.md.jinja`), and the template must ship it under `files/`. A new document is a copy of the workspace's scaffold with the title in its first `# ` heading (and in `title:`, if the scaffold has that field), today's date in place of every `YYYY-MM-DD`, and `--task <url>` in `task:`.
+
+The plan type always exists, in `notes/plans/`, because `wb plan` reads plans there. A template can change its scaffold, `file_name`, `required`, and `strict`, but not its directory. `wb plan new "<title>"` is the same as `wb new plan "<title>"`.
+
+The scaffolds of the types a template declares (the default template declares `plan`, so templates that extend it do too) are managed: `wb upgrade` keeps each one in step with the template, adds the scaffolds of new types, and overwrites edits made in the workspace. To let workspaces edit a scaffold, list it under `init_only` (or another rule): a rule that matches a scaffold wins. A template that doesn't declare `[types.plan]` leaves `notes/plans/TEMPLATE.md` to the workspace, like any other file.
+
+`wb init` and `wb upgrade` record the types in `.workbay/state.toml`, so `wb new` works in a clone of the workspace without the template installed. A workspace created before document types has only plans until its next `wb upgrade`.
 
 ## Trying a template
 

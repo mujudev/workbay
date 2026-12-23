@@ -140,6 +140,20 @@ impl Env {
         root
     }
 
+    /// Writes a template of yours called `name`: `template.toml` with `spec`, and `files`
+    /// (path inside the template, contents). Returns its directory.
+    pub fn template(&self, name: &str, spec: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = self.config_dir().join("templates").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("template.toml"), spec).unwrap();
+        for (path, contents) in files {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        dir
+    }
+
     /// Writes an executable shell script called `name` to the test's `bin` directory,
     /// which is first on `PATH`, and returns its path.
     pub fn script(&self, name: &str, body: &str) -> PathBuf {

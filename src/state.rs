@@ -1,6 +1,7 @@
 //! `.workbay/`: what workbay records about a workspace so `wb upgrade` can tell the
-//! template's changes from yours. It holds `state.toml` (the template, layers, and
-//! variables the workspace was last rendered with) and `baseline/` (that rendering).
+//! template's changes from yours. It holds `state.toml` (the template, layers,
+//! variables, and document types the workspace was last rendered with) and `baseline/`
+//! (that rendering).
 //! Both are committed, so upgrades work from any clone of the workspace.
 
 use std::collections::BTreeMap;
@@ -10,6 +11,7 @@ use std::{fs, io};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::doc_types::Types;
 use crate::template::Rendered;
 use crate::workspace;
 
@@ -29,6 +31,9 @@ pub struct State {
     /// Template variables; upgrades reuse them so renders stay stable.
     #[serde(default)]
     pub vars: BTreeMap<String, toml::Value>,
+    /// The template's document types, so commands don't need the template installed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub types: Types,
 }
 
 impl State {

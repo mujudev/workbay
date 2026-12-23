@@ -28,7 +28,7 @@ The template's `[upgrade]` rules sort files into four kinds. `wb template show <
 
 | Kind | In the default template | On upgrade |
 |---|---|---|
-| managed | `CLAUDE.md`, `.claude/commands/`, `notes/plans/TEMPLATE.md`, `.ignore`, `.gitkeep` files | Overwritten with the new version. Edits to these files don't survive an upgrade. |
+| managed | `CLAUDE.md`, `.claude/commands/`, document type scaffolds like `notes/plans/TEMPLATE.md`, `.ignore`, `.gitkeep` files | Overwritten with the new version. Edits to these files don't survive an upgrade. |
 | merge | `.claude/settings.json` | Merged as JSON. The template's additions and removals apply, and your own entries stay. |
 | init-only | none | Created by `wb init`, then never touched again, even if you delete it. |
 | owned | everything else, including `AGENTS.md` and `README.md` | Never overwritten. The template's changes go to `.workbay/upgrade.diff`. |

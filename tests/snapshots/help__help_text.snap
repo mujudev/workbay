@@ -15,6 +15,7 @@ Commands:
   sync         Clone missing repos, then fetch and fast-forward the rest
   repo         Add, list, or remove the repos the workspace uses
   worktree     Create, list, or remove worktrees (one per task) [alias: wt]
+  new          Create a document from its type's scaffold (a plan, ...), and print its path
   plan         Create, list, show, and update plans in notes/plans/
   clean        Remove worktrees whose work is finished: branch merged, or plan done
   backup       Push the workspace to its remote, creating a private GitHub repo the first time
@@ -319,6 +320,43 @@ Options:
       --json  Print JSON instead of a table
   -h, --help  Print help
 
+$ wb new --help
+Create a document from its type's scaffold (a plan, ...), and print its path.
+
+The workspace's template defines the document types: where each type's documents live, how they're
+named, and the scaffold, <dir>/TEMPLATE.md, that a new one starts from. The title goes in its first
+heading (and `title:`, if the scaffold has one), and today's date replaces each YYYY-MM-DD.
+
+Usage: wb new [OPTIONS] [TYPE] [TITLE]
+
+Arguments:
+  [TYPE]
+          The document type (see --list)
+
+  [TITLE]
+          The document's title
+
+Options:
+  -C <DIR>
+          Run as if wb was started in DIR
+
+      --task <URL>
+          Link to the task in your tracker, in the `task:` field
+
+      --list
+          List the workspace's document types instead
+
+      --json
+          With --list, print JSON
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  wb new --list                         the workspace's document types
+  wb new plan "Fix rounding in invoices"  the same as `wb plan new`
+  wb new plan "Fix rounding" --task https://tracker.example.com/ENG-42
+
 $ wb plan --help
 Create, list, show, and update plans in notes/plans/
 
@@ -337,17 +375,25 @@ Options:
   -h, --help  Print help
 
 $ wb plan new --help
-Create notes/plans/YYYY-MM-DD-<title>.md from the plan template, and print its path
+Create notes/plans/YYYY-MM-DD-<title>.md from the plan template, and print its path.
+
+The same as `wb new plan`.
 
 Usage: wb plan new [OPTIONS] <TITLE>
 
 Arguments:
-  <TITLE>  Plan title
+  <TITLE>
+          Plan title
 
 Options:
-  -C <DIR>          Run as if wb was started in DIR
-      --task <URL>  Link to the task in your tracker
-  -h, --help        Print help
+  -C <DIR>
+          Run as if wb was started in DIR
+
+      --task <URL>
+          Link to the task in your tracker
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 Examples:
   wb plan new "Fix rounding in invoices"

@@ -448,6 +448,16 @@ pub fn has_frontmatter(text: &str) -> bool {
     frontmatter_bounds(&lines).is_some()
 }
 
+/// Whether the frontmatter has a top-level `key:` line.
+pub fn has_field(text: &str, key: &str) -> bool {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let Some((_, close)) = frontmatter_bounds(&lines) else {
+        return false;
+    };
+    let prefix = format!("{key}:");
+    lines[1..close].iter().any(|line| line.starts_with(&prefix))
+}
+
 /// Sets a top-level frontmatter field to `value`, keeping a trailing comment. Adds the
 /// field at the end of the frontmatter if it isn't there.
 pub fn set_field(text: &str, key: &str, value: &str) -> Result<String> {
@@ -698,16 +708,20 @@ pub fn slugify(title: &str) -> String {
     slug
 }
 
+/// A scaffold filled in: the title in its first `# ` heading after the frontmatter (a
+/// `#` line inside the frontmatter is a YAML comment), and `today` for every `YYYY-MM-DD`.
 pub fn instantiate(template: &str, title: &str, today: &str, task: Option<&str>) -> String {
+    let lines: Vec<&str> = template.split_inclusive('\n').collect();
+    let (body_start, _) = frontmatter_bounds(&lines).unwrap_or((0, 0));
     let mut out = String::new();
     let mut title_done = false;
-    for line in template.split_inclusive('\n') {
+    for (i, line) in lines.iter().enumerate() {
         let newline = if line.ends_with('\n') { "\n" } else { "" };
         let content = line.trim_end_matches(['\n', '\r']);
-        let replaced = if !title_done && content.starts_with("# ") {
+        let replaced = if !title_done && i >= body_start && content.starts_with("# ") {
             title_done = true;
             format!("# {title}")
-        } else if let (Some(url), true) = (task, content.starts_with("task:")) {
+        } else if let (Some(url), true) = (task, i < body_start && content.starts_with("task:")) {
             format!("task: {url}")
         } else {
             content.replace("YYYY-MM-DD", today)
@@ -975,6 +989,15 @@ Body.
         assert_eq!(slugify("  --weird__spacing--  "), "weird-spacing");
         assert_eq!(slugify("ünïcode only"), "n-code-only");
         assert!(slugify(&"x".repeat(100)).len() <= 60);
+    }
+
+    #[test]
+    fn instantiate_puts_the_title_in_the_heading_not_a_frontmatter_comment() {
+        let scaffold = "---\n# fields below\ncreated: YYYY-MM-DD\n---\n\n# Title\n";
+        assert_eq!(
+            instantiate(scaffold, "Caching", "2026-02-03", None),
+            "---\n# fields below\ncreated: 2026-02-03\n---\n\n# Caching\n"
+        );
     }
 
     #[test]
