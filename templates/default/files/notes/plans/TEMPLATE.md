@@ -1,4 +1,5 @@
 ---
+type: plan
 status: draft            # draft | active | blocked | done | abandoned
 owner:                   # who drives this plan: a person, or the agent session doing the work
 waiting_on:              # what it's waiting on: you, review, ci, or another plan; empty when nothing

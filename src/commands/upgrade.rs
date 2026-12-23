@@ -191,6 +191,32 @@ fn plan(
         };
         match class {
             FileClass::InitOnly => {}
+            // A file the template didn't write last time, which the workspace already has,
+            // is the workspace's (a scaffold it kept before the template had the type,
+            // say): report it once instead of replacing it. With no baseline at all,
+            // there's nothing to tell them apart, and managed files are overwritten.
+            FileClass::Managed if baseline.is_some() && old.is_none() => {
+                if &current != new_contents {
+                    let _ = writeln!(
+                        plan.diff,
+                        "### {path}\nThe template now manages this file, and the next `wb upgrade` \
+                         replaces this workspace's copy with the template's version, shown here. \
+                         Fold anything worth keeping into the template (or list the file under \
+                         `init_only` in it) before then.\n"
+                    );
+                    plan.diff.push_str(&unified(
+                        &current,
+                        new_contents,
+                        &format!("workspace: {path}"),
+                        &format!("template {}: {path}", labels.to),
+                    ));
+                    plan.diff.push('\n');
+                    plan.actions.push(Action::Review {
+                        path: path.clone(),
+                        detail: "now managed".to_owned(),
+                    });
+                }
+            }
             FileClass::Managed => {
                 if &current != new_contents {
                     plan.actions.push(Action::Update {

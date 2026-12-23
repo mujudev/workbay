@@ -61,7 +61,7 @@ wb plan new "Fix rounding in invoices"
 wb worktree new billing-api fix-rounding --plan fix-rounding
 ```
 
-The plan is a Markdown file in `notes/plans/`, dated and named after the title. Plans are one of the workspace's document types: `wb new --list` shows the others your template defines, and `wb new <type> "<title>"` creates one (see [document types](templates.md#document-types)). It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name or the slug after the date (`fix-rounding`). Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it:
+The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name or the slug after the date (`fix-rounding`). Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it:
 
 ```yaml
 repos:
@@ -97,6 +97,25 @@ wb cd                           # the workspace root
 wb cd billing-api               # repos/billing-api
 wb cd billing-api/fix-rounding  # worktrees/billing-api/fix-rounding
 ```
+
+## Write things down
+
+Plans are one of the workspace's document types. The default template has five more, each in its own directory under `notes/` with a scaffold to start from:
+
+| Type | For | Named |
+|---|---|---|
+| `decision` | a choice someone might later question: the options, and why we picked one | `notes/decisions/0001-use-postgres.md` |
+| `research` | what we found out, with sources and dates | `notes/research/2026-01-02-caching-options.md` |
+| `runbook` | a recurring or emergency task, step by step | `notes/runbooks/rotate-api-keys.md` |
+| `postmortem` | what went wrong, why, and the follow-ups | `notes/postmortems/2026-01-02-login-outage.md` |
+| `spec` | how something should work, before it's built | `notes/specs/billing-export.md` |
+
+```sh
+wb new decision "Use Postgres"   # prints notes/decisions/0001-use-postgres.md
+wb new --list                    # the workspace's types
+```
+
+They share frontmatter fields (`type`, `status`, `created`, `updated`, `owner`, `plan`, `repos`, `tags`, `supersedes`, `superseded_by`, `links`), and the workspace's `AGENTS.md` tells agents when to write each. Anything else can be a free-form note in `notes/`. A template can add types or change these (see [document types](templates.md#document-types)).
 
 ## See where everything stands
 

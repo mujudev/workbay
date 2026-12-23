@@ -81,8 +81,8 @@ my-project/
 ├── repos/<repo>/        main clones, kept on the default branch (gitignored)
 ├── worktrees/<repo>/    one worktree per task (gitignored)
 ├── notes/
-│   ├── decisions.md     append-only decision log
 │   ├── plans/           one plan per task, YAML frontmatter that wb reads
+│   ├── decisions/ ...   decisions, research, runbooks, postmortems, specs: `wb new <type>`
 │   └── references/      collected docs and links
 ├── scripts/             project helper scripts
 ├── .workbay/            template baseline, for `wb upgrade` (committed)

@@ -111,8 +111,14 @@ pub fn builtin() -> Types {
 }
 
 /// Resolves a template's type specs, checking each against `files`, the output paths of
-/// the template's base files (where scaffolds must be).
-pub fn resolve(specs: &BTreeMap<String, TypeSpec>, files: &[String]) -> Result<Types> {
+/// the template's base files (where scaffolds must be). A type whose scaffold is in
+/// `excluded` (inherited, then left out with `exclude`) is dropped: that's how a template
+/// leaves out a type it inherits.
+pub fn resolve(
+    specs: &BTreeMap<String, TypeSpec>,
+    files: &[String],
+    excluded: &[String],
+) -> Result<Types> {
     let mut types = builtin();
     for (name, spec) in specs {
         validate_type_name(name)?;
@@ -140,6 +146,7 @@ pub fn resolve(specs: &BTreeMap<String, TypeSpec>, files: &[String]) -> Result<T
         validate(name, &doc_type)?;
         types.insert(name.clone(), doc_type);
     }
+    types.retain(|name, doc_type| name == PLAN || !excluded.contains(&doc_type.scaffold()));
     for (name, doc_type) in &types {
         let scaffold = doc_type.scaffold();
         if name != PLAN && !files.contains(&scaffold) {
@@ -285,6 +292,10 @@ pub fn file_name(doc_type: &DocType, slug: &str, today: &str, existing: &[String
             .iter()
             .filter_map(|file| {
                 let rest = file.strip_prefix(prefix)?;
+                // A dated name (2026-03-01-...) isn't number 2026.
+                if rest.get(..10).is_some_and(plans::is_date) {
+                    return None;
+                }
                 let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
                 digits.parse::<u32>().ok()
             })
@@ -320,17 +331,18 @@ mod tests {
     }
 
     fn error(specs: &BTreeMap<String, TypeSpec>, paths: &[&str]) -> String {
-        format!("{:#}", resolve(specs, &files(paths)).unwrap_err())
+        format!("{:#}", resolve(specs, &files(paths), &[]).unwrap_err())
     }
 
     #[test]
     fn plans_always_exist_and_types_fill_in_defaults() {
-        let types = resolve(&BTreeMap::new(), &[]).unwrap();
+        let types = resolve(&BTreeMap::new(), &[], &[]).unwrap();
         assert_eq!(types, builtin());
 
         let types = resolve(
             &specs(&[("research", spec(Some("notes/research"), None))]),
             &files(&["notes/research/TEMPLATE.md"]),
+            &[],
         )
         .unwrap();
         assert_eq!(types["research"].file_name, "{date}-{slug}");
@@ -348,6 +360,7 @@ mod tests {
         let types = resolve(
             &specs(&[("decision", parent)]),
             &files(&["notes/decisions/TEMPLATE.md"]),
+            &[],
         )
         .unwrap();
         assert!(types["decision"].strict);
@@ -427,6 +440,16 @@ mod tests {
             "0001-pick-db.md"
         );
         let existing = files(&["0007-old.md", "TEMPLATE.md", "notes.md", "0003-x.md"]);
+        // A dated name isn't number 2026.
+        assert_eq!(
+            file_name(
+                &numbered,
+                "a",
+                "2026-01-02",
+                &files(&["2026-03-01-pick-db.md"])
+            ),
+            "0001-a.md"
+        );
         assert_eq!(
             file_name(&numbered, "next", "2026-01-02", &existing),
             "0008-next.md"

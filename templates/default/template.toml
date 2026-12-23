@@ -40,6 +40,34 @@ description = "With the claude layer: run Claude Code's shell commands in its sa
 description = "A unit of work: its goal, steps, worktrees, and progress log"
 required = ["status", "created", "updated"]
 
+[types.decision]
+description = "A choice someone might later question: the options, and why we picked one"
+dir = "notes/decisions"
+file_name = "{number}-{slug}"
+required = ["status", "created"]
+
+[types.research]
+description = "What we found out, with sources and dates, and what it means for us"
+dir = "notes/research"
+required = ["status", "created"]
+
+[types.runbook]
+description = "How to do a recurring or emergency task, step by step"
+dir = "notes/runbooks"
+file_name = "{slug}"
+required = ["status", "owner", "reviewed"]
+
+[types.postmortem]
+description = "What went wrong, why, and the follow-ups"
+dir = "notes/postmortems"
+required = ["status", "created"]
+
+[types.spec]
+description = "How something should work, before it's built"
+dir = "notes/specs"
+file_name = "{slug}"
+required = ["status", "created"]
+
 # How `wb upgrade` treats each file, matched by output path. Files not listed here
 # belong to the workspace: created if missing, otherwise never overwritten. The
 # template's changes to them go to .workbay/upgrade.diff for a person or agent to

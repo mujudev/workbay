@@ -126,6 +126,8 @@ The plan type always exists, in `notes/plans/`, because `wb plan` reads plans th
 
 The scaffolds of the types a template declares (the default template declares `plan`, so templates that extend it do too) are managed: `wb upgrade` keeps each one in step with the template, adds the scaffolds of new types, and overwrites edits made in the workspace. To let workspaces edit a scaffold, list it under `init_only` (or another rule): a rule that matches a scaffold wins. A template that doesn't declare `[types.plan]` leaves `notes/plans/TEMPLATE.md` to the workspace, like any other file.
 
+To leave out a type you inherit, exclude its scaffold: `exclude = ["notes/postmortems/**"]` drops the postmortem type along with its directory. The plan type can't be left out.
+
 `wb init` and `wb upgrade` record the types in `.workbay/state.toml`, so `wb new` works in a clone of the workspace without the template installed. A workspace created before document types has only plans until its next `wb upgrade`.
 
 ## Trying a template

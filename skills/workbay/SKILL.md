@@ -15,6 +15,7 @@ repos/<repo>/             main clones, kept clean on the default branch
 worktrees/<repo>/<slug>/  one worktree per task; all edits happen here. Files workbay adds
                           (like CLAUDE.local.md) are hidden from git: don't commit them
 notes/plans/              plans; a plan's `repos:` frontmatter claims its worktrees
+notes/<type>/             other documents (decisions, research, ...): `wb new --list`
 ```
 
 Commands work from anywhere inside the workspace, or from elsewhere with `wb -C <dir> <command>`. Outside a workspace they fail with "not inside a workspace".

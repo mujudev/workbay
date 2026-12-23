@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::cli::NewArgs;
+use crate::commands::plan;
 use crate::doc_types::{self, DocType};
 use crate::workspace::Workspace;
 use crate::{json, plans, state, ui, workspace};
@@ -60,6 +61,9 @@ pub fn create(
 
     let dir = Path::new(&doc_type.dir);
     workspace::reject_symlinks(&workspace.root, dir)?;
+    // Held from reading the directory to creating the file, so documents created at once
+    // get different numbers.
+    let _lock = plan::lock_notes(workspace)?;
     fs::create_dir_all(workspace.root.join(dir))
         .with_context(|| format!("couldn't create {}", doc_type.dir))?;
     let existing: Vec<String> = fs::read_dir(workspace.root.join(dir))

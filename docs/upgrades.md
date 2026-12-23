@@ -35,6 +35,8 @@ The template's `[upgrade]` rules sort files into four kinds. `wb template show <
 
 A template file that's missing from the workspace is created, whether it's new in the template or you deleted it, unless it's init-only. To get rid of a template file for good, leave it out of your template (see `exclude` in [templates.md](templates.md#templatetoml)). A file the template drops is never deleted: the upgrade lists it for review and notes it in `upgrade.diff`.
 
+When the template starts managing a file the workspace already has (a new document type whose scaffold the workspace wrote first, say), the first upgrade doesn't overwrite it: it lists the file as "now managed" and puts your copy against the template's in `upgrade.diff`. The next upgrade overwrites it, so fold what you want to keep into your template first, or list the file under `init_only` there.
+
 ### Merged settings
 
 `.claude/settings.json` is merged key by key:

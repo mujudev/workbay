@@ -37,7 +37,7 @@ Every agent follows these.{% if "claude" in layers %} In Claude Code, the user r
 1. Run `wb brief`{% if "claude" in layers %} (Claude Code sessions get it automatically at start){% endif %}. At the workspace root it lists open plans, repos, and worktrees; inside a worktree, it shows the plan that owns that worktree.
 2. Read README.md for goals and current status.
 3. Read your task's plan in `notes/plans/` in full.
-4. Check `notes/references/` before searching the web for something we've already collected.
+4. Check `notes/references/` and `notes/research/` before searching the web for something we've already collected, and `notes/decisions/` (and `notes/decisions.md`, an older log, if there is one) before reopening a settled question.
 
 `wb` runs this workspace: `wb help --all` prints every command and flag, and `wb <command> --help` explains one.
 {% if "claude-sandbox" in layers %}
@@ -65,7 +65,7 @@ Then report briefly, in this order: where things stand (two or three sentences);
 At the end of a session, so the next session or another agent can pick up the work cold. Touch only the files and tasks this session worked on: other agents may be active.
 
 1. **Plans.** For each plan this session touched, log it with `wb plan note`: what was done, what we learned, and the exact next step. If you're the plan's main session (see Plans), also update `status`, `owner`, `waiting_on`, the steps, and the `repos:` block (add the PR URL), and when it's finished, run `wb plan done <plan>` (or `--abandoned`) and fill in Outcome. Real work with no plan gets one (`wb plan new "<title>"`), so it isn't lost.
-2. **Notes and decisions.** Durable findings go in `notes/`, and each choice someone might later question gets an entry in `notes/decisions.md`.
+2. **Documents.** Durable findings go in `notes/` (a research note when they have sources), and each choice someone might later question gets a decision record. See Documents for which type fits.
 3. **README.** Update Status if the project's state changed, and Repos or Links if they changed.
 4. **Tasks.** If Tools lists a task tracker, bring each related task in line with its plan's `status` (and its description, if the scope changed). For a plan with no task, ask the user whether to create one, and put its link in the plan's `task:` field.
 5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work; don't push without asking. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
@@ -81,9 +81,9 @@ Finish with a short summary: what was updated, the commits made, the tasks chang
 - `repos/<repo>/`: main clones (gitignored). Reference only: never commit, switch branches, or edit tracked files here.
 - `worktrees/<repo>/<slug>/`: git worktrees (gitignored), one per task. All repo changes happen here.
 - `notes/`: working notes. Write findings here when they'll matter later, not only in chat.
-- `notes/decisions.md`: append-only log of decisions and why we made them.
-- `notes/references/`: reference material (docs, links, specs, prior art).
 - `notes/plans/`: execution plans, named `YYYY-MM-DD-short-title.md`, from `notes/plans/TEMPLATE.md`.
+- `notes/decisions/`, `notes/research/`, `notes/runbooks/`, `notes/postmortems/`, `notes/specs/`: typed documents, one directory per type (see Documents), each with its `TEMPLATE.md`.
+- `notes/references/`: reference material (docs, links, specs, prior art).
 - `scripts/`: helper scripts specific to this project.
 {% if "claude" in layers %}
 - `.claude/`: Claude Code settings, commands, and agents. `agents/engineer.md` is the main agent.
@@ -120,8 +120,25 @@ Several agents may be working in this workspace at once. Worktrees keep them apa
 - **Only the main session updates the task tracker.** Subagents report status changes back instead of updating tasks themselves.
 - **Who writes what.** The plan's main session (the one the user works with, or a coordinator) keeps the plan-level fields current as it goes, not at the end: `status`, `owner`, `waiting_on` (you, review, ci, or another plan; empty when nothing), the step checklist, and the `repos:` block (add the PR URL once it's open). A session working in a worktree for the plan only appends to its Progress log and reports the rest back. A session alone on its plan does both. `wb plan show <plan>` prints where a plan stands.
 - **Log every commit.** After each commit in a worktree, run `wb plan note <plan> "<what it did; what's next>"`: one entry per commit. Also log when you stop, hit something surprising, or change course. It appends a dated entry with your name to the Progress log and sets `updated`.{% if "claude" in layers %} In Claude Code, a hook reminds you at the end of a turn when a worktree has commits newer than its plan's last entry.{% endif %}{% if "claude" in layers %} Claude Code sessions are named `claude` through `WORKBAY_AUTHOR` in `.claude/settings.json`; other agents{% else %} Agents{% endif %} pass `--author <name>` (like `codex`) unless `WORKBAY_AUTHOR` is set. Write it so another agent could pick up the work cold.
-- **Copy durable decisions** into `notes/decisions.md` with a link back to the plan.
+- **Record durable decisions** with `wb new decision "<title>"`, with the plan's file name in its `plan:` field.
 - **Finished plans stay put.** Run `wb plan done <plan>` (or `--abandoned`) and fill in Outcome. Don't move or rename them: other notes and tasks link to these paths.
+
+## Documents
+
+Each kind of document has its own directory and scaffold. `wb new <type> "<title>"` copies the scaffold, fills in the title and dates, and prints the new file's path; `wb new --list` shows the types. Write one when:
+
+- **plan** (`notes/plans/`): there's a task to do. See Plans.
+- **decision** (`notes/decisions/`): we chose between options and someone might later ask why. One decision per file, numbered.
+- **research** (`notes/research/`): we looked something up and the answer will matter later: prior art, a comparison of libraries, how an API really behaves. Keep the sources and the dates.
+- **runbook** (`notes/runbooks/`): a task will be done again, or under pressure: a deploy, a key rotation, a recovery. Update `reviewed` when you check the steps still work.
+- **postmortem** (`notes/postmortems/`): something broke in a way worth learning from.
+- **spec** (`notes/specs/`): a design needs agreement before it's built.
+
+Anything else is a free-form note in `notes/`, or reference material in `notes/references/`; those don't need frontmatter.
+
+- **Frontmatter.** Typed documents share these fields: `type`; `status` (the scaffold's comment lists the values); `created` and `updated`; `owner`; `plan`, the plan it came from, by file name; `repos`; `tags`; `supersedes` and `superseded_by`, by file name; and `links`, copies published elsewhere (a doc, an issue, a thread). Keep `status` and `updated` current. The title is the first heading.
+- **Superseded, not deleted.** When a decision or spec replaces an earlier one, give the new one `supersedes:`, and set the old one's `superseded_by:` and `status: superseded`.
+- **Documents stay put.** Don't move or rename them: other notes and tasks link to their paths.
 
 ## Testing
 
@@ -155,7 +172,7 @@ The workspace is its own git repo, separate from the repos in `worktrees/`. Its 
 - **Only your own files.** Stage paths explicitly (`git add notes/plans/2026-01-01-foo.md`). Never `git add -A` or `git add .`: other agents may have half-finished files in the workspace.
 - **Message prefixes**, so history can be filtered by area:
   - `plan:` plans in `notes/plans/`
-  - `notes:` working notes and `notes/decisions.md`
+  - `notes:` working notes and documents in `notes/` (decisions, research, runbooks, postmortems, specs)
   - `refs:` reference material in `notes/references/`
   - `readme:` README.md
   - `scripts:` `scripts/`
@@ -163,7 +180,7 @@ The workspace is its own git repo, separate from the repos in `worktrees/`. Its 
 - **Repo work is separate.** Commits in `worktrees/` follow that repo's conventions and never mix with workspace commits.
 - **Backup.** `wb backup` pushes the workspace to its remote, creating a private GitHub repo the first time. Wrapping up runs it when the workspace has a remote. Nothing secret goes in the workspace: no keys, tokens, or customer data beyond what the work needs.
 
-No changelog: `git log` is the record of what changed, and `git log --grep '^workspace:'` shows how the workspace itself evolved. For *why*, add an entry to `notes/decisions.md` whenever we make a choice someone might later question (an approach picked over another, a scope cut, a convention adopted).
+No changelog: `git log` is the record of what changed, and `git log --grep '^workspace:'` shows how the workspace itself evolved. For *why*, write a decision record (`wb new decision`) whenever we make a choice someone might later question (an approach picked over another, a scope cut, a convention adopted).
 
 ## Evolving the workspace
 

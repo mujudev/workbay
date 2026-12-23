@@ -367,7 +367,7 @@ fn parse_entry(line: &str) -> Option<LogEntry> {
 }
 
 /// A real YYYY-MM-DD date (not 2026-02-31).
-fn is_date(text: &str) -> bool {
+pub fn is_date(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() == 10
         && bytes.iter().enumerate().all(|(i, b)| match i {
@@ -734,6 +734,7 @@ pub fn instantiate(template: &str, title: &str, today: &str, task: Option<&str>)
 
 /// Used when a workspace has no `notes/plans/TEMPLATE.md`.
 pub const FALLBACK_TEMPLATE: &str = "---\n\
+type: plan\n\
 status: draft\n\
 owner:\n\
 waiting_on:\n\

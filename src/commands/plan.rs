@@ -93,7 +93,7 @@ pub fn edit(
 ) -> Result<()> {
     let relative = format!("notes/plans/{}", plan.file_name);
     workspace::reject_symlinks(&workspace.root, Path::new(&relative))?;
-    let _lock = lock_plans(workspace)?;
+    let _lock = lock_notes(workspace)?;
     let path = workspace.root.join(&relative);
     let text = fs::read_to_string(&path).with_context(|| format!("couldn't read {relative}"))?;
     let updated = change(&text).with_context(|| format!("couldn't update {relative}"))?;
@@ -123,10 +123,10 @@ pub fn edit(
     written.with_context(|| format!("couldn't write {relative}"))
 }
 
-/// An exclusive lock for editing plans, released when the file is dropped. It lives in
-/// the workspace's `.git` directory so it never shows up as a change, or in `.workbay/`
-/// for a workspace without git.
-fn lock_plans(workspace: &Workspace) -> Result<File> {
+/// An exclusive lock for editing plans and creating documents, released when the file is
+/// dropped. It lives in the workspace's `.git` directory so it never shows up as a
+/// change, or in `.workbay/` for a workspace without git.
+pub fn lock_notes(workspace: &Workspace) -> Result<File> {
     let relative = if workspace.root.join(".git").is_dir() {
         Path::new(".git").join("workbay-plans.lock")
     } else {

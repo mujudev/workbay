@@ -198,11 +198,10 @@ impl Template {
     pub fn load(name: &str) -> Result<Self> {
         let mut template = load_inherited(name, Lookup::UserFirst, 0)?;
         let exclude = glob_set(&template.exclude)?;
-        let files: Vec<String> = paths_of(&template.files)?
+        let (excluded, files): (Vec<String>, Vec<String>) = paths_of(&template.files)?
             .into_iter()
-            .filter(|path| !exclude.is_match(path))
-            .collect();
-        template.types = doc_types::resolve(&template.type_specs, &files)
+            .partition(|path| exclude.is_match(path));
+        template.types = doc_types::resolve(&template.type_specs, &files, &excluded)
             .with_context(|| format!("template '{name}': invalid [types]"))?;
         Ok(template)
     }
@@ -875,6 +874,45 @@ mod tests {
         assert!(agents.contains("### Wrapping up"), "{agents}");
         let gitignore = String::from_utf8(without.files[".gitignore"].clone()).unwrap();
         assert!(!gitignore.contains(".claude"));
+    }
+
+    #[test]
+    fn every_default_type_has_a_scaffold_with_its_type_and_required_fields() {
+        let template = Template::load("default").unwrap();
+        let rendered = template.render(&[], &vars("")).unwrap();
+        let names: Vec<&str> = template.types.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            vec![
+                "decision",
+                "plan",
+                "postmortem",
+                "research",
+                "runbook",
+                "spec"
+            ]
+        );
+        let agents = String::from_utf8(rendered.files["AGENTS.md"].clone()).unwrap();
+        for (name, doc_type) in &template.types {
+            let scaffold = &rendered.files[&doc_type.scaffold()];
+            let text = String::from_utf8(scaffold.clone()).unwrap();
+            let fields: serde_json::Map<String, serde_json::Value> = serde_saphyr::from_str(
+                text.split("---\n")
+                    .nth(1)
+                    .unwrap_or_else(|| panic!("{name}: no frontmatter")),
+            )
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+            assert_eq!(fields["type"], name.as_str(), "{name}");
+            for field in &doc_type.required {
+                assert!(fields.contains_key(field), "{name} scaffold lacks {field}");
+            }
+            assert!(text.contains("\n# Title\n"), "{name}: no title heading");
+            // AGENTS.md says when to write each type.
+            assert!(
+                agents.contains(&format!("- **{name}** (`{}/`)", doc_type.dir)),
+                "{name}"
+            );
+        }
     }
 
     #[test]

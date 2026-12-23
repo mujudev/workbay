@@ -31,7 +31,7 @@ fn init_creates_a_committed_workspace() {
         ".workbay/state.toml",
         ".workbay/baseline/AGENTS.md",
         "notes/plans/TEMPLATE.md",
-        "notes/decisions.md",
+        "notes/decisions/TEMPLATE.md",
         "repos/.gitkeep",
     ] {
         assert!(root.join(file).exists(), "missing {file}");

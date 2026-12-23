@@ -9,7 +9,7 @@ Add Atlassian's MCP server to your agent first (see Atlassian's docs for the cur
 ```markdown
 - **Wiki:** Confluence at `https://<SITE>.atlassian.net/wiki`, space `<SPACE KEY>`, through the Atlassian MCP server. Specs for this project are under the page "<PARENT PAGE>".
   - Read and search freely. Ask before creating or editing a page, and never delete one.
-  - When a decision in `notes/decisions.md` belongs on the wiki, draft the change and show it to me before publishing.
+  - When a decision in `notes/decisions/` belongs on the wiki, draft the change and show it to me before publishing.
 ```
 
 ## Through the REST API
