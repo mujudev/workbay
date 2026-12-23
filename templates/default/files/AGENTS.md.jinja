@@ -69,7 +69,7 @@ At the end of a session, so the next session or another agent can pick up the wo
 3. **README.** Update Status if the project's state changed, and Repos or Links if they changed.
 4. **Tasks.** If Tools lists a task tracker, bring each related task in line with its plan's `status` (and its description, if the scope changed). For a plan with no task, ask the user whether to create one, and put its link in the plan's `task:` field.
 5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work; don't push without asking. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
-6. **Check.** Run `wb plan check` and fix what it reports for the plans and worktrees this session touched: unlogged commits, plan edits not committed, worktrees no plan claims.
+6. **Check.** Run `wb plan check` and fix what it reports for the plans and worktrees this session touched: unlogged commits, plan edits not committed, worktrees no plan claims. Run `wb doctor` and fix its warnings about documents this session wrote (missing fields, broken links).
 7. **Commit** the workspace files this session changed, as Committing workspace changes describes. Don't commit AGENTS.md or agent configuration changes the user hasn't approved.
 8. **Back up.** If the workspace has a remote (`git remote get-url origin`), run `wb backup`. If it has none, mention once that `wb backup` would create a private one.
 

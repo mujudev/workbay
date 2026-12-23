@@ -451,7 +451,7 @@ pub fn create_child(name: &str, parent: &str, dest: &Path) -> Result<()> {
          # dir = \"notes/research\"\n\
          # file_name = \"{{date}}-{{slug}}\"   # or \"{{number}}-{{slug}}\": 0001-..., 0002-...\n\
          # required = [\"created\"]       # frontmatter fields its documents need\n\
-         # strict = false                # true: gaps are failures in strict checks\n\
+         # strict = false                # true: gaps fail `wb doctor --strict`\n\
          \n\
          # Upgrade rules, added to the inherited ones.\n\
          # [upgrade]\n\

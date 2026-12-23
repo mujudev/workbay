@@ -19,7 +19,7 @@ Then check everything:
 wb doctor
 ```
 
-`wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too.
+`wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too, its documents included: typed documents without frontmatter or required fields, broken relative links, an `AGENTS.md` too long for agents to read every session, and files git can see that look like secrets, symlinks, or large binaries outside `assets/`. Those are warnings; `wb doctor --strict` fails on gaps in document types a template marks strict, for CI or a pre-commit hook.
 
 Branches you create get a prefix, `<prefix>/<topic>`. By default it's your GitHub login, read from `gh`. To use something else, run `wb config edit` and set `branch_prefix`. [configuration.md](configuration.md) covers that and every other setting.
 

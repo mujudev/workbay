@@ -126,6 +126,11 @@ Examples:
   wb skill install --target claude  only Claude Code (~/.claude/skills)
   wb skill install --project        in the current directory, to commit with a repo";
 
+const DOCTOR_EXAMPLES: &str = "\
+Examples:
+  wb doctor            check everything; fails only when workbay can't work
+  wb doctor --strict   also fail on gaps in strict document types, for CI or a pre-commit hook";
+
 const HELP_EXAMPLES: &str = "\
 Examples:
   wb help worktree new   the same as `wb worktree new --help`
@@ -239,8 +244,12 @@ pub enum Command {
     /// Check your setup and the current workspace for problems.
     ///
     /// Each check prints ok, warn, or FAIL with what to do about it. Exits non-zero only
-    /// for failures, which are problems that stop workbay from working.
-    Doctor,
+    /// for failures, which are problems that stop workbay from working. In a workspace it
+    /// also checks the content: documents missing frontmatter or required fields, broken
+    /// relative links, an oversized AGENTS.md, and files git can see that look like
+    /// secrets, symlinks, or large binaries outside assets/. Those are warnings.
+    #[command(after_help = DOCTOR_EXAMPLES)]
+    Doctor(DoctorArgs),
     /// Print or install the Agent Skill that teaches coding agents to use wb.
     ///
     /// The skill is a SKILL.md file, in the open Agent Skills format, with the full command
@@ -432,6 +441,14 @@ pub struct WorktreeNewArgs {
     /// date).
     #[arg(long, value_name = "PLAN")]
     pub plan: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Fail on gaps (missing frontmatter or required fields) in documents of a type the
+    /// template marks strict.
+    #[arg(long)]
+    pub strict: bool,
 }
 
 #[derive(Debug, Args)]

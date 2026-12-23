@@ -649,6 +649,11 @@ fn placeholder(block: &[&str]) -> Option<(usize, usize)> {
     None
 }
 
+/// The YAML between the `---` lines at the top of `text`, if it has any.
+pub fn frontmatter(text: &str) -> Option<&str> {
+    split_frontmatter(text).0
+}
+
 fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
     let Some(rest) = text
         .strip_prefix("---\n")

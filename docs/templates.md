@@ -116,8 +116,8 @@ A document type is a kind of document the workspace keeps, like plans or researc
 |---|---|
 | `dir` | Where its documents live, relative to the workspace root, outside `.git`, `.workbay`, `repos/`, and `worktrees/`. Each type has its own directory. |
 | `file_name` | How new documents are named, without `.md`. `{date}` is today, `{slug}` comes from the title, and `{number}` counts up from the highest number in the directory (`0001`, `0002`, ...). It needs `{slug}` or `{number}`, and only fixed text can come before `{number}` (`adr-{number}-{slug}`, not `{date}-{number}`). Default: `{date}-{slug}`. |
-| `required` | Frontmatter fields every document of the type needs, with a value. |
-| `strict` | Whether gaps are failures, not warnings, in strict checks. Default: `false`. |
+| `required` | Frontmatter fields every document of the type needs, with a value. `wb doctor` warns about documents without them, or without frontmatter at all. |
+| `strict` | Whether those gaps fail `wb doctor --strict`, for CI or a pre-commit hook. They're warnings otherwise. Default: `false`. |
 | `description` | One line, shown by `wb new --list` and `wb template show`. |
 
 The scaffold is always `<dir>/TEMPLATE.md` (or `TEMPLATE.md.jinja`), and the template must ship it under `files/`. A new document is a copy of the workspace's scaffold with the title in its first `# ` heading (and in `title:`, if the scaffold has that field), today's date in place of every `YYYY-MM-DD`, and `--task <url>` in `task:`.

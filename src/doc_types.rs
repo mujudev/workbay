@@ -10,7 +10,7 @@
 //! dir = "notes/research"
 //! file_name = "{date}-{slug}"     # also {number}: 0001, 0002, ...
 //! required = ["title", "created"]
-//! strict = false                  # true: gaps are failures in strict checks
+//! strict = false                  # true: `wb doctor --strict` fails on gaps
 //! ```
 //!
 //! The scaffold is always `<dir>/TEMPLATE.md`, which the template must ship, so a
@@ -80,7 +80,7 @@ pub struct DocType {
     /// Frontmatter fields every document of this type needs, with a value.
     #[serde(default)]
     pub required: Vec<String>,
-    /// Whether gaps are failures in strict checks (they're warnings otherwise).
+    /// Whether gaps fail `wb doctor --strict` (they're warnings otherwise).
     #[serde(default)]
     pub strict: bool,
 }

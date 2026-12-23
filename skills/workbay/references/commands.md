@@ -703,9 +703,21 @@ Options:
 Check your setup and the current workspace for problems.
 
 Each check prints ok, warn, or FAIL with what to do about it. Exits non-zero only for failures,
-which are problems that stop workbay from working.
+which are problems that stop workbay from working. In a workspace it also checks the content:
+documents missing frontmatter or required fields, broken relative links, an oversized AGENTS.md, and
+files git can see that look like secrets, symlinks, or large binaries outside assets/. Those are
+warnings.
 
-Usage: wb doctor
+Usage: wb doctor [OPTIONS]
+
+Options:
+      --strict
+          Fail on gaps (missing frontmatter or required fields) in documents of a type the template
+          marks strict
+
+Examples:
+  wb doctor            check everything; fails only when workbay can't work
+  wb doctor --strict   also fail on gaps in strict document types, for CI or a pre-commit hook
 ```
 
 ## wb skill show

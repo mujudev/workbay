@@ -245,6 +245,33 @@ pub fn changed_paths(dir: &Path, pathspec: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// The value of the git attribute `name` for `path` (like `lfs` for `filter`), or `None`
+/// when it's unset or git fails.
+pub fn attribute(dir: &Path, path: &str, name: &str) -> Option<String> {
+    let text = process::output(git(dir).args(["check-attr", name, "--", path])).ok()?;
+    let value = text.trim().rsplit(": ").next()?;
+    (!matches!(value, "unspecified" | "unset" | "")).then(|| value.to_owned())
+}
+
+/// The files git can see in the repo at `dir`: tracked, or untracked and not ignored.
+pub fn visible_files(dir: &Path) -> Result<Vec<String>> {
+    let text = process::output(git(dir).args([
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]))?;
+    let mut files: Vec<String> = text
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 /// Whether `pathspec` has changes git doesn't have, untracked files included. Fails when
 /// git does, so a caller can refuse instead of guessing.
 pub fn has_changes(dir: &Path, pathspec: &str) -> Result<bool> {

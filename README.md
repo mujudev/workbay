@@ -115,7 +115,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb backup` | Push the workspace; the first time, create a private GitHub repo for it. |
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
 | `wb config`, `wb template` | Show and edit your config; list, inspect, create, and eject templates. |
-| `wb doctor` | Check git, gh, PATH, shell integration, the agent skill, config, and the current workspace. |
+| `wb doctor` | Check git, gh, PATH, shell integration, the agent skill, config, and the current workspace: its documents (frontmatter, broken links) and files that don't belong in it (secrets, large binaries). `--strict` for CI. |
 | `wb skill install`, `wb skill show` | Install the Agent Skill that teaches coding agents to use `wb` (`--target`, `--project`); print it. |
 | `wb help [command]` | Help for a command. `--all` prints every command's help at once, for reading or handing to an agent. |
 | `wb <name>` | Run the plugin `wb-<name>` from your PATH. |

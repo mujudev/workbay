@@ -609,3 +609,197 @@ fn upgrade_never_suggests_deleting_a_decision_log() {
     assert!(diff.contains("--split-decisions"), "{diff}");
     assert!(!diff.contains("Delete it"), "{diff}");
 }
+
+/// `wb doctor`'s stdout in `root`, which must exit with `success`.
+fn doctor(env: &Env, root: &Path, args: &[&str], success: bool) -> String {
+    let output = env.wb(root).arg("doctor").args(args).output().unwrap();
+    assert_eq!(
+        output.status.success(),
+        success,
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn doctor_checks_typed_documents() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let report = doctor(&env, &root, &[], true);
+    assert!(report.contains("0 typed document(s)"), "{report}");
+
+    new_doc(&env, &root, &["decision", "Use Postgres"]);
+    new_doc(&env, &root, &["runbook", "Rotate keys"]);
+    fs::write(root.join("notes/research/loose.md"), "# Loose notes\n").unwrap();
+    fs::write(
+        root.join("notes/specs/wrong-type.md"),
+        "---\ntype: decision\nstatus: draft\ncreated: 2026-01-02\n---\n# Spec\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("notes/plans/2026-01-01-broken.md"),
+        "---\nstatus: [\n---\n# Broken\n",
+    )
+    .unwrap();
+    // A free-form note outside the type directories needs nothing.
+    fs::write(root.join("notes/scratch.md"), "just thinking\n").unwrap();
+
+    let report = doctor(&env, &root, &[], true);
+    for expected in [
+        "warn  notes/research/loose.md: no frontmatter",
+        "warn  notes/runbooks/rotate-keys.md: `owner` is empty",
+        "warn  notes/specs/wrong-type.md: `type: decision`, but it's in notes/specs/",
+        "warn  notes/plans/2026-01-01-broken.md: invalid YAML frontmatter",
+    ] {
+        assert!(report.contains(expected), "no {expected:?} in:\n{report}");
+    }
+    assert!(!report.contains("0001-use-postgres"), "{report}");
+    assert!(!report.contains("scratch.md"), "{report}");
+    // No type is strict in the default template, so --strict changes nothing.
+    doctor(&env, &root, &["--strict"], true);
+}
+
+#[test]
+fn doctor_strict_fails_on_gaps_in_strict_types() {
+    let env = Env::new();
+    let root = workspace_from(
+        &env,
+        "extends = \"default\"\n[types.decision]\nstrict = true\n",
+        &[],
+    );
+    fs::write(root.join("notes/decisions/0001-loose.md"), "# Loose\n").unwrap();
+    fs::write(root.join("notes/research/loose.md"), "# Loose\n").unwrap();
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("warn  notes/decisions/0001-loose.md: no frontmatter"),
+        "{report}"
+    );
+    let report = doctor(&env, &root, &["--strict"], false);
+    assert!(
+        report.contains("FAIL  notes/decisions/0001-loose.md: no frontmatter"),
+        "{report}"
+    );
+    assert!(report.contains("warn  notes/research/loose.md"), "{report}");
+}
+
+#[test]
+fn doctor_finds_broken_links() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    fs::write(
+        root.join("notes/index.md"),
+        "- [plan](plans/TEMPLATE.md)\n\
+         - [gone](plans/gone.md#step)\n\
+         - [web](https://example.com/missing.md)\n\
+         - [clone](../repos/api/README.md)\n\
+         - [escape](../../outside.md)\n\
+         ```\n[example](not-checked.md)\n```\n",
+    )
+    .unwrap();
+    let readme = read(&root.join("README.md"));
+    fs::write(
+        root.join("README.md"),
+        format!("{readme}\nSee [notes](notes/index.md) and [x](/nope.md).\n"),
+    )
+    .unwrap();
+    let report = doctor(&env, &root, &[], true);
+    for expected in [
+        "notes/index.md: broken link: plans/gone.md#step doesn't exist",
+        "notes/index.md: the link to ../../outside.md points outside the workspace",
+        "README.md: broken link: /nope.md doesn't exist",
+    ] {
+        assert!(report.contains(expected), "no {expected:?} in:\n{report}");
+    }
+    for unexpected in [
+        "TEMPLATE.md",
+        "example.com",
+        "repos/api",
+        "not-checked",
+        "notes/index.md doesn't",
+    ] {
+        assert!(!report.contains(unexpected), "{unexpected:?} in:\n{report}");
+    }
+}
+
+#[test]
+fn doctor_warns_about_files_that_dont_belong_in_the_workspace_repo() {
+    use std::os::unix::fs::symlink;
+
+    let env = Env::new();
+    let root = env.workspace("demo");
+    fs::write(
+        root.join("notes/deploy.pem"),
+        "-----BEGIN PRIVATE KEY-----\n",
+    )
+    .unwrap();
+    // Gitignored by the template: git can't see it, so it's fine.
+    fs::write(root.join("notes/.env"), "TOKEN=x\n").unwrap();
+    let mut binary = vec![0_u8; 1024 * 1024 + 1];
+    binary[0] = 0x7f;
+    fs::write(root.join("notes/dump.bin"), &binary).unwrap();
+    fs::create_dir_all(root.join("assets")).unwrap();
+    fs::write(root.join("assets/video.bin"), &binary).unwrap();
+    symlink("/etc/hosts", root.join("notes/hosts")).unwrap();
+    fs::write(root.join("AGENTS.md"), "x".repeat(40_001)).unwrap();
+
+    let report = doctor(&env, &root, &[], true);
+    for expected in [
+        "notes/deploy.pem: looks like it holds secrets",
+        "notes/dump.bin: a 1.0 MB binary file outside assets/",
+        "notes/hosts: a symlink",
+        "AGENTS.md: 40001 characters",
+    ] {
+        assert!(report.contains(expected), "no {expected:?} in:\n{report}");
+    }
+    assert!(!report.contains("notes/.env"), "{report}");
+    assert!(!report.contains("assets/video.bin"), "{report}");
+}
+
+#[test]
+fn doctor_reports_plans_that_dont_fit_the_plan_format() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    fs::write(
+        root.join("notes/plans/2026-01-01-x.md"),
+        "---\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\nrepos: api\n---\n# X\n",
+    )
+    .unwrap();
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("warn  notes/plans/2026-01-01-x.md: "),
+        "{report}"
+    );
+}
+
+#[test]
+fn doctor_doesnt_follow_symlinks_or_flag_what_workbay_and_lfs_keep() {
+    use std::os::unix::fs::symlink;
+
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // notes/ is a link to somewhere else, with a broken link inside.
+    let outside = env.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("a.md"), "[gone](gone.md)\n").unwrap();
+    fs::rename(root.join("notes"), env.path().join("old-notes")).unwrap();
+    symlink(&outside, root.join("notes")).unwrap();
+    // Large binaries workbay keeps in its baseline, and ones in Git LFS.
+    let mut binary = vec![0_u8; 1024 * 1024 + 1];
+    binary[0] = 0x7f;
+    fs::create_dir_all(root.join(".workbay/baseline/assets")).unwrap();
+    fs::write(root.join(".workbay/baseline/assets/logo.bin"), &binary).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/demo.mp4"), &binary).unwrap();
+    fs::write(
+        root.join(".gitattributes"),
+        "*.mp4 filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+
+    let report = doctor(&env, &root, &[], true);
+    assert!(!report.contains("gone.md"), "{report}");
+    assert!(report.contains("notes: a symlink"), "{report}");
+    assert!(!report.contains("logo.bin"), "{report}");
+    assert!(!report.contains("demo.mp4"), "{report}");
+}

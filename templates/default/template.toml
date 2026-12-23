@@ -18,8 +18,8 @@
 # Document types: `wb new <type> "Title"` copies the type's scaffold, <dir>/TEMPLATE.md
 # (which must be under files/), into <dir>/ under a name made from file_name: {date}
 # is today, {slug} comes from the title, {number} counts up (0001, 0002, ...). `required`
-# lists the frontmatter fields each document needs; `strict = true` makes gaps failures
-# in strict checks. The plan type always exists, in notes/plans/. The scaffolds of the
+# lists the frontmatter fields each document needs (`wb doctor` warns about gaps);
+# `strict = true` makes gaps fail `wb doctor --strict`. The plan type always exists, in notes/plans/. The scaffolds of the
 # types declared here are managed (see [upgrade]) unless a rule below says otherwise.
 #
 # File names: a path component starting with `dot_` becomes `.` (dot_claude -> .claude),

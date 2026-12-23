@@ -4,6 +4,7 @@ mod cli;
 mod commands;
 mod config;
 mod decision_log;
+mod doc_checks;
 mod doc_types;
 mod git;
 mod github;
@@ -62,7 +63,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Root => commands::nav::root()?,
         Command::Config(command) => commands::configure::run(command)?,
         Command::Template(command) => commands::templates::run(command)?,
-        Command::Doctor => return commands::doctor::run(),
+        Command::Doctor(args) => return commands::doctor::run(args),
         Command::Skill(command) => commands::skill::run(command)?,
         Command::Completions(args) => commands::completions::completions(args.shell),
         Command::ShellInit(args) => commands::completions::shell_init(args.shell),

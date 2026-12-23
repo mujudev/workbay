@@ -7,6 +7,7 @@ use std::{env, fs};
 
 use anyhow::Result;
 
+use crate::cli::DoctorArgs;
 use crate::commands::status::{self, Network};
 use crate::commands::{external, skill};
 use crate::config::{Config, PlansConfig};
@@ -14,18 +15,21 @@ use crate::state::State;
 use crate::template::Template;
 use crate::ui::Check;
 use crate::workspace::Workspace;
-use crate::{config, git, github, plan_state, plans, shell, state, ui, workspace, worktree_files};
+use crate::{
+    config, doc_checks, doc_types, git, github, plan_state, plans, shell, state, ui, workspace,
+    worktree_files,
+};
 
 const MIN_GIT: (u32, u32) = (2, 17);
 
-pub fn run() -> Result<ExitCode> {
+pub fn run(args: &DoctorArgs) -> Result<ExitCode> {
     let mut report = Report::default();
     tools(&mut report);
     println!();
     let config = settings(&mut report);
     if let Some(root) = workspace::find_root(&env::current_dir()?) {
         println!();
-        current_workspace(&mut report, &root, config.as_ref());
+        current_workspace(&mut report, &root, config.as_ref(), args.strict);
     }
     Ok(if report.failures > 0 {
         ExitCode::FAILURE
@@ -189,7 +193,7 @@ fn settings(report: &mut Report) -> Option<Config> {
     Some(config)
 }
 
-fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>) {
+fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, strict: bool) {
     let workspace = match Workspace::open(root) {
         Ok(workspace) => workspace,
         Err(err) => {
@@ -261,6 +265,7 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>) 
         );
     }
     plan_checks(report, &workspace, config);
+    documents(report, &workspace, strict);
     if let Some(config) = config
         && let Ok(renderer) = worktree_files::Renderer::for_workspace(&workspace, config)
     {
@@ -320,17 +325,40 @@ fn drift(
     }
 }
 
-/// Plans that don't parse, log lines that aren't entries, and drift.
+/// The document checks (`doc_checks`), as warnings; with `--strict`, gaps in strict
+/// types are failures.
+fn documents(report: &mut Report, workspace: &Workspace, strict: bool) {
+    let types = match doc_types::for_workspace(&workspace.root) {
+        Ok((types, _)) => types,
+        Err(err) => {
+            // Still check plans, and everything that doesn't depend on the types.
+            report.check(Check::Warn, format_args!("{err:#}"));
+            doc_types::builtin()
+        }
+    };
+    let (findings, documents) = doc_checks::check(&workspace.root, &types);
+    if findings.is_empty() {
+        report.check(
+            Check::Ok,
+            format_args!("{documents} typed document(s); documents, links, and files look fine"),
+        );
+    }
+    for finding in findings {
+        let outcome = if strict && finding.strict {
+            Check::Fail
+        } else {
+            Check::Warn
+        };
+        report.check(outcome, finding);
+    }
+}
+
+/// Log lines that aren't entries, and drift. Plans whose frontmatter doesn't parse are
+/// reported with the other documents.
 fn plan_checks(report: &mut Report, workspace: &Workspace, config: Option<&Config>) {
     match plans::load_all(&workspace.root) {
         Ok(plans) => {
             for plan in &plans {
-                if let Some(problem) = &plan.problem {
-                    report.check(
-                        Check::Warn,
-                        format_args!("notes/plans/{}: {problem}", plan.file_name),
-                    );
-                }
                 for line in &plan.bad_log_lines {
                     report.check(
                         Check::Warn,
