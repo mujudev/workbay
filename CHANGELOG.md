@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/mujudev/workbay/compare/v0.3.0...v0.3.1)
+
+Released on 2026-12-23.
+
+### Added
+
+- wb doctor checks documents, links, and files; --strict for CI
+- wb upgrade --split-decisions moves notes/decisions.md into decision files
+- the default document set: decisions, research, runbooks, postmortems, specs
+- document types, defined by templates, and wb new
+
+### Fixed
+
+- worktree sessions get the workspace's permissions, and same-day commits count as unlogged
+
 ## [0.3.0](https://github.com/mujudev/workbay/compare/v0.2.2...v0.3.0)
 
 Released on 2026-12-22.
