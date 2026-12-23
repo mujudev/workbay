@@ -45,7 +45,7 @@ A plan argument is its file name or the slug after the date (`fix-login`).
 | `wb sync [<repo>...]` | Clone missing repos, fetch the rest, and fast-forward clean main clones |
 | `wb cd <repo>[/<worktree>]` | Print the path of a clone, a worktree, or any workspace directory |
 | `wb init <name>` | Create a workspace in ./name |
-| `wb upgrade --dry-run`, then `wb upgrade` | Update the workspace from its template; fold in `.workbay/upgrade.diff` if it appears |
+| `wb upgrade --dry-run`, then `wb upgrade` | Update the workspace from its template; fold in `.workbay/upgrade.diff` if it appears. `--split-decisions` moves an old `notes/decisions.md` into one file per decision |
 | `wb doctor` | Check the setup; exits 1 if something is broken |
 
 ## Rules

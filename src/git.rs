@@ -245,6 +245,19 @@ pub fn changed_paths(dir: &Path, pathspec: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// Whether `pathspec` has changes git doesn't have, untracked files included. Fails when
+/// git does, so a caller can refuse instead of guessing.
+pub fn has_changes(dir: &Path, pathspec: &str) -> Result<bool> {
+    let text = process::output(git(dir).args([
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        pathspec,
+    ]))?;
+    Ok(!text.trim().is_empty())
+}
+
 pub fn is_tracked(dir: &Path, path: &str) -> bool {
     process::output(git(dir).args(["ls-files", "--", path])).is_ok_and(|out| !out.is_empty())
 }

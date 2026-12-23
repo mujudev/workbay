@@ -26,7 +26,8 @@ const UPGRADE_EXAMPLES: &str = "\
 Examples:
   wb upgrade --dry-run         see what would change
   wb upgrade                   apply it, then review with `git diff`
-  wb upgrade --var team=core   change a template variable and render again";
+  wb upgrade --var team=core   change a template variable and render again
+  wb upgrade --split-decisions move notes/decisions.md entries into notes/decisions/";
 
 const STATUS_EXAMPLES: &str = "\
 Columns:
@@ -303,6 +304,11 @@ pub struct UpgradeArgs {
     /// Change a template variable recorded for this workspace (repeatable).
     #[arg(long = "var", value_name = "KEY=VALUE")]
     pub vars: Vec<String>,
+
+    /// Also move each entry of notes/decisions.md into its own decision file (in
+    /// notes/decisions/ by default), leaving the log as a list of where each went.
+    #[arg(long)]
+    pub split_decisions: bool,
 }
 
 #[derive(Debug, Args)]

@@ -434,3 +434,178 @@ fn documents_created_at_once_get_different_numbers() {
     let expected: Vec<String> = (1..=8).map(|n| format!("{n:04}")).collect();
     assert_eq!(numbers, expected);
 }
+
+const OLD_LOG: &str = "# Decisions
+
+Append-only. Newest at the bottom.
+
+```
+## YYYY-MM-DD: Short title
+
+- **Decision:** what we chose.
+```
+
+## 2026-01-02: Use Postgres
+
+- **Decision:** Postgres.
+- **Why:** we know it.
+
+## 2026-02-03: Drop Redis
+
+- **Decision:** no cache for now.
+";
+
+/// A default workspace that still keeps decisions in notes/decisions.md, committed.
+fn workspace_with_old_log(env: &Env) -> PathBuf {
+    let root = env.workspace("demo");
+    fs::write(root.join("notes/decisions.md"), OLD_LOG).unwrap();
+    env.git(&root, &["add", "notes/decisions.md"]);
+    env.git(&root, &["commit", "-qm", "notes: decisions"]);
+    root
+}
+
+#[test]
+fn upgrade_splits_the_decision_log_into_files() {
+    let env = Env::new();
+    let root = workspace_with_old_log(&env);
+    // A decision already written as a file keeps its number.
+    new_doc(&env, &root, &["decision", "Pick a host"]);
+
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stderr(contains("has 2 decision(s)").and(contains("--split-decisions")));
+
+    env.wb(&root)
+        .args(["upgrade", "--split-decisions", "--dry-run"])
+        .assert()
+        .success()
+        .stdout(contains(
+            "split     notes/decisions.md -> notes/decisions/0002-use-postgres.md",
+        ));
+    assert!(!root.join("notes/decisions/0002-use-postgres.md").exists());
+
+    env.wb(&root)
+        .args(["upgrade", "--split-decisions"])
+        .assert()
+        .success()
+        .stdout(contains("notes/decisions/0003-drop-redis.md"));
+    let postgres = read(&root.join("notes/decisions/0002-use-postgres.md"));
+    assert!(
+        postgres.starts_with("---\ntype: decision\nstatus: accepted"),
+        "{postgres}"
+    );
+    assert!(postgres.contains("created: 2026-01-02\n"), "{postgres}");
+    assert!(
+        postgres.ends_with("# Use Postgres\n\n- **Decision:** Postgres.\n- **Why:** we know it.\n"),
+        "{postgres}"
+    );
+    let log = read(&root.join("notes/decisions.md"));
+    assert!(
+        log.contains("- [Use Postgres](decisions/0002-use-postgres.md)"),
+        "{log}"
+    );
+    assert!(
+        log.contains("- [Drop Redis](decisions/0003-drop-redis.md)"),
+        "{log}"
+    );
+    assert!(!log.contains("Short title"), "{log}");
+    // The original is in git.
+    assert!(
+        env.git(&root, &["show", "HEAD:notes/decisions.md"])
+            .contains("we know it")
+    );
+}
+
+#[test]
+fn splitting_refuses_a_log_git_doesnt_have() {
+    let env = Env::new();
+    let root = workspace_with_old_log(&env);
+    fs::write(
+        root.join("notes/decisions.md"),
+        format!("{OLD_LOG}\n## 2026-03-04: Not committed\n"),
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["upgrade", "--split-decisions"])
+        .assert()
+        .failure()
+        .stderr(contains("commit it first"));
+    assert!(!root.join("notes/decisions/0001-use-postgres.md").exists());
+    assert!(read(&root.join("notes/decisions.md")).contains("Not committed"));
+
+    let fresh = env.path().join("fresh");
+    env.wb(&env.path())
+        .args(["init", "fresh"])
+        .assert()
+        .success();
+    env.wb(&fresh)
+        .args(["upgrade", "--split-decisions"])
+        .assert()
+        .failure()
+        .stderr(contains("no notes/decisions.md to split"));
+}
+
+#[test]
+fn splitting_needs_the_log_in_git() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo", "--no-git"])
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    fs::write(root.join("notes/decisions.md"), OLD_LOG).unwrap();
+    env.wb(&root)
+        .args(["upgrade", "--split-decisions"])
+        .assert()
+        .failure()
+        .stderr(contains("commit it first"));
+    assert_eq!(read(&root.join("notes/decisions.md")), OLD_LOG);
+}
+
+#[test]
+fn split_decisions_with_the_same_name_get_different_files() {
+    let env = Env::new();
+    let spec =
+        "extends = \"default\"\n[types.decision]\ndir = \"docs/adr\"\nfile_name = \"{slug}\"\n";
+    let root = workspace_from(
+        &env,
+        spec,
+        &[(
+            "files/docs/adr/TEMPLATE.md",
+            "---\nstatus: proposed\n---\n\n# Title\n",
+        )],
+    );
+    let log = "# Decisions\n\n## 2026-01-02: Revisit caching\n\nFirst.\n\n## 2026-05-01: Revisit caching\n\nSecond.\n";
+    fs::write(root.join("notes/decisions.md"), log).unwrap();
+    env.git(&root, &["add", "-A"]);
+    env.git(&root, &["commit", "-qm", "log"]);
+    env.wb(&root)
+        .args(["upgrade", "--split-decisions"])
+        .assert()
+        .success();
+    assert!(read(&root.join("docs/adr/revisit-caching.md")).contains("First."));
+    assert!(read(&root.join("docs/adr/revisit-caching-2.md")).contains("Second."));
+    let pointer = read(&root.join("notes/decisions.md"));
+    assert!(
+        pointer.contains("(../docs/adr/revisit-caching-2.md)"),
+        "{pointer}"
+    );
+}
+
+#[test]
+fn upgrade_never_suggests_deleting_a_decision_log() {
+    let env = Env::new();
+    let root = workspace_with_old_log(&env);
+    // A workspace from before the template dropped the log: its baseline has it.
+    fs::write(
+        root.join(".workbay/baseline/notes/decisions.md"),
+        "# Decisions\n",
+    )
+    .unwrap();
+    env.wb(&root).arg("upgrade").assert().success();
+    let diff = read(&root.join(".workbay/upgrade.diff"));
+    assert!(diff.contains("--split-decisions"), "{diff}");
+    assert!(!diff.contains("Delete it"), "{diff}");
+}

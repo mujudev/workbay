@@ -64,6 +64,16 @@ Variables: `wb upgrade --var key=value` changes a variable the workspace was cre
 
 Template: `template` in `workbay.toml` names the template. Point it at another one and run `wb upgrade --dry-run` to see what would change. Files the two templates share are compared as usual; files only the old one had are listed for review.
 
+## Splitting the decision log
+
+Older workspaces kept decisions in one append-only file, `notes/decisions.md`. Now each decision is a file in `notes/decisions/`, made with `wb new decision "<title>"`. `wb upgrade` mentions it while the old log has entries, and `wb upgrade --split-decisions` moves them:
+
+- Each `## YYYY-MM-DD: Title` entry becomes a decision file (`0001-title.md`, numbered after any decision files the workspace already has), built from the workspace's decision scaffold with `status: accepted`, the entry's date, and the entry's text as written. Headings in code blocks, like the log's example entry, are skipped. An entry without a date gets an empty `created:`, with a warning. Two entries that would get the same file name (with a template's `{slug}` pattern, say) get `-2`, `-3`, and so on.
+- `notes/decisions.md` becomes a list of links to the new files, so links to it still lead somewhere. Text in the log that wasn't an entry, like your own introduction, stays below the list; the old template's own instructions don't.
+- It's all or nothing, and it needs git to have the original: it refuses unless the workspace is a git repo and `notes/decisions.md` is committed with no changes. `--dry-run` shows the files it would write.
+
+The first `wb upgrade` after the template dropped `notes/decisions.md` also notes it in `upgrade.diff`. Keep the file: the note says so, and points to `--split-decisions`.
+
 ## Workspaces without a baseline
 
 A workspace created before workbay kept baselines, or one whose `.workbay/` was deleted, has nothing to compare against. `wb upgrade` then compares your files with the current template directly: managed files are overwritten, and every difference in an owned file goes to `upgrade.diff`, including your own edits. Expect a longer diff the first time. After that upgrade the baseline exists and later upgrades are precise.

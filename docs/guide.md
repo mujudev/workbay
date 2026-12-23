@@ -243,7 +243,7 @@ wb upgrade --dry-run   # see what would change
 wb upgrade             # apply it, then review with `git diff` and commit
 ```
 
-Files the template owns are updated, `.claude/settings.json` is merged, and changes to files the workspace owns, like `AGENTS.md`, go to `.workbay/upgrade.diff` for you or an agent to fold in. [upgrades.md](upgrades.md) explains the details. To make a template of your own, see [templates.md](templates.md).
+Files the template owns are updated, `.claude/settings.json` is merged, and changes to files the workspace owns, like `AGENTS.md`, go to `.workbay/upgrade.diff` for you or an agent to fold in. A workspace that still keeps decisions in `notes/decisions.md` can move them into one file each with `wb upgrade --split-decisions`. [upgrades.md](upgrades.md) explains the details. To make a template of your own, see [templates.md](templates.md).
 
 ## When something goes wrong
 

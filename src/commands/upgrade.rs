@@ -13,19 +13,22 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::path::Path;
 use std::{fs, io};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::cli::UpgradeArgs;
-use crate::commands::vars;
+use crate::commands::{plan, vars};
 use crate::config::Config;
+use crate::doc_types::{self, DocType};
 use crate::state::State;
 use crate::template::{Classifier, FileClass, Rendered, Template};
 use crate::workspace::Workspace;
 use crate::worktree_files::{Mode, Renderer};
-use crate::{json_merge, state, ui, workspace, worktree_files};
+use crate::{decision_log, git, json_merge, plans, state, ui, workspace, worktree_files};
 
 /// One change `wb upgrade` makes or reports.
 #[derive(Debug, PartialEq, Eq)]
@@ -75,6 +78,12 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     vars::validate_builtin(&template_vars)?;
 
     let new = template.render(&layers, &template_vars)?;
+    // Checked before anything is written, so a log that can't be split stops the upgrade.
+    let log = if args.split_decisions {
+        Some(read_log(&workspace, &template)?)
+    } else {
+        None
+    };
     let baseline = state::read_baseline(&root)?;
     if baseline.is_none() {
         ui::note("no baseline recorded; comparing your files with the current template");
@@ -98,24 +107,14 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::DryRun)?;
 
     if args.dry_run {
-        if plan.actions.is_empty() && worktree_changes.is_empty() {
-            println!("Already up to date (template {}).", labels.to);
-        } else {
-            println!("Dry run: nothing was written. `wb upgrade` would make these changes:");
-        }
-        for action in &plan.actions {
-            println!("  {}", action.describe());
-        }
-        for path in &worktree_changes {
-            println!("  worktree  {path}");
-        }
-        if !plan.diff.is_empty() {
-            println!(
-                "\nTemplate changes to files this workspace owns:\n\n{}",
-                plan.diff
-            );
-        }
-        return Ok(());
+        return dry_run(
+            &workspace,
+            &template,
+            &plan,
+            &worktree_changes,
+            log.as_ref(),
+            &labels,
+        );
     }
 
     apply(&root, &plan.actions)?;
@@ -133,8 +132,13 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     }
     // After the workspace's own upgrade is recorded: worktrees are a separate step.
     let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::Write)?;
+    let split = match &log {
+        Some(log) => split(&workspace, log, &new)?,
+        None => Vec::new(),
+    };
+    suggest_split(&workspace, &template, log.is_some());
 
-    if plan.actions.is_empty() && worktree_changes.is_empty() {
+    if plan.actions.is_empty() && worktree_changes.is_empty() && split.is_empty() {
         println!("Already up to date (template {}).", labels.to);
         return Ok(());
     }
@@ -143,6 +147,9 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     }
     for path in &worktree_changes {
         println!("  worktree  {path}");
+    }
+    for path in &split {
+        println!("  split     {} -> {path}", decision_log::LOG);
     }
     println!(
         "Upgraded from template {} to {}. Review with `git diff` and commit.",
@@ -156,6 +163,219 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn dry_run(
+    workspace: &Workspace,
+    template: &Template,
+    plan: &Plan,
+    worktree_changes: &[String],
+    log: Option<&Log>,
+    labels: &Labels,
+) -> Result<()> {
+    let split = match log {
+        Some(log) => {
+            let existing = decision_files(workspace, &log.doc_type)?;
+            log.file_names(existing)
+                .into_iter()
+                .map(|(_, file_name)| format!("{}/{file_name}", log.doc_type.dir))
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    if plan.actions.is_empty() && worktree_changes.is_empty() && split.is_empty() {
+        println!("Already up to date (template {}).", labels.to);
+    } else {
+        println!("Dry run: nothing was written. `wb upgrade` would make these changes:");
+    }
+    for action in &plan.actions {
+        println!("  {}", action.describe());
+    }
+    for path in worktree_changes {
+        println!("  worktree  {path}");
+    }
+    for path in &split {
+        println!("  split     {} -> {path}", decision_log::LOG);
+    }
+    if !plan.diff.is_empty() {
+        println!(
+            "\nTemplate changes to files this workspace owns:\n\n{}",
+            plan.diff
+        );
+    }
+    suggest_split(workspace, template, log.is_some());
+    Ok(())
+}
+
+/// `notes/decisions.md`, read for `--split-decisions`.
+struct Log {
+    doc_type: DocType,
+    entries: Vec<decision_log::Entry>,
+    /// The log's text outside its entries, kept in the pointer file.
+    rest: String,
+}
+
+impl Log {
+    /// Each entry with the file name it gets, numbered after `existing`. Names are
+    /// unique: with a pattern like `{slug}`, a second entry with the same title gets
+    /// `-2`, and so on.
+    fn file_names(&self, mut existing: Vec<String>) -> Vec<(&decision_log::Entry, String)> {
+        let mut named = Vec::new();
+        for entry in &self.entries {
+            let slug = plans::slugify(&entry.title);
+            let slug = if slug.is_empty() {
+                "decision".to_owned()
+            } else {
+                slug
+            };
+            let date = entry.date.clone().unwrap_or_else(plans::today);
+            let mut file_name = doc_types::file_name(&self.doc_type, &slug, &date, &existing);
+            let mut n = 2;
+            while existing.contains(&file_name) {
+                let unique = format!("{slug}-{n}");
+                file_name = doc_types::file_name(&self.doc_type, &unique, &date, &existing);
+                n += 1;
+            }
+            existing.push(file_name.clone());
+            named.push((entry, file_name));
+        }
+        named
+    }
+}
+
+/// Reads the decision log, refusing when the split couldn't be undone with git or has
+/// nowhere to go.
+fn read_log(workspace: &Workspace, template: &Template) -> Result<Log> {
+    let Some(doc_type) = template.types.get("decision") else {
+        bail!(
+            "template '{}' has no decision type, so there's nowhere to split {} into",
+            template.name,
+            decision_log::LOG
+        );
+    };
+    workspace::reject_symlinks(&workspace.root, Path::new(decision_log::LOG))?;
+    let path = workspace.root.join(decision_log::LOG);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            bail!("there's no {} to split", decision_log::LOG)
+        }
+        Err(err) => {
+            return Err(err).with_context(|| format!("couldn't read {}", decision_log::LOG));
+        }
+    };
+    // The split rewrites the log, so git must have the original: the workspace is a git
+    // repo, the log is tracked, and it has no changes. A git error refuses too.
+    let committed = workspace.root.join(".git").exists()
+        && git::is_tracked(&workspace.root, decision_log::LOG)
+        && git::has_changes(&workspace.root, decision_log::LOG).is_ok_and(|changed| !changed);
+    if !committed {
+        bail!(
+            "{} has changes git doesn't have (or the workspace isn't a git repo); commit it \
+             first, so the original stays in history",
+            decision_log::LOG
+        );
+    }
+    let decision_log::Parsed { entries, rest } = decision_log::parse_log(&text);
+    if entries.is_empty() {
+        bail!(
+            "{} has no entries (`## ` headings) to split; delete it if the workspace doesn't need it",
+            decision_log::LOG
+        );
+    }
+    Ok(Log {
+        doc_type: doc_type.clone(),
+        entries,
+        rest,
+    })
+}
+
+fn decision_files(workspace: &Workspace, doc_type: &DocType) -> Result<Vec<String>> {
+    workspace::reject_symlinks(&workspace.root, Path::new(&doc_type.dir))?;
+    match fs::read_dir(workspace.root.join(&doc_type.dir)) {
+        Ok(entries) => Ok(entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(err) => Err(err).with_context(|| format!("couldn't read {}", doc_type.dir)),
+    }
+}
+
+/// Writes one decision file per log entry, then replaces the log with a list of where
+/// each entry went. Returns the new files' paths.
+fn split(workspace: &Workspace, log: &Log, new: &Rendered) -> Result<Vec<String>> {
+    let scaffold_path = log.doc_type.scaffold();
+    workspace::reject_symlinks(&workspace.root, Path::new(&scaffold_path))?;
+    let scaffold = match fs::read_to_string(workspace.root.join(&scaffold_path)) {
+        Ok(text) => text,
+        Err(_) => {
+            String::from_utf8_lossy(new.files.get(&scaffold_path).map_or(&[][..], Vec::as_slice))
+                .into_owned()
+        }
+    };
+    let dir = workspace.root.join(&log.doc_type.dir);
+    fs::create_dir_all(&dir).with_context(|| format!("couldn't create {}", log.doc_type.dir))?;
+    let _lock = plan::lock_notes(workspace)?;
+    let existing = decision_files(workspace, &log.doc_type)?;
+    let mut written = Vec::new();
+    let mut moved = Vec::new();
+    let write_all = || -> Result<()> {
+        for (entry, file_name) in log.file_names(existing) {
+            let relative = format!("{}/{file_name}", log.doc_type.dir);
+            let text = decision_log::render(&scaffold, entry)
+                .with_context(|| format!("couldn't fill in {scaffold_path}"))?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(workspace.root.join(&relative))
+                .with_context(|| format!("couldn't create {relative}"))?;
+            written.push(relative.clone());
+            file.write_all(text.as_bytes())
+                .with_context(|| format!("couldn't write {relative}"))?;
+            moved.push((entry.title.clone(), file_name));
+        }
+        let pointer = decision_log::pointer(&plans::today(), &log.doc_type.dir, &moved, &log.rest);
+        fs::write(workspace.root.join(decision_log::LOG), pointer)
+            .with_context(|| format!("couldn't write {}", decision_log::LOG))
+    };
+    if let Err(err) = write_all() {
+        // All or nothing: the log is unchanged, so take back the files written so far.
+        for relative in &written {
+            let _ = fs::remove_file(workspace.root.join(relative));
+        }
+        return Err(err.context(format!("{} wasn't split", decision_log::LOG)));
+    }
+    for (entry, relative) in log.entries.iter().zip(&written) {
+        if entry.date.is_none() {
+            ui::warn(format_args!(
+                "{relative}: the log entry had no date, so `created` is empty; fill it in"
+            ));
+        }
+    }
+    Ok(written)
+}
+
+/// Mentions `--split-decisions` when the workspace still keeps decisions in the log.
+fn suggest_split(workspace: &Workspace, template: &Template, splitting: bool) {
+    let Some(doc_type) = template.types.get("decision").filter(|_| !splitting) else {
+        return;
+    };
+    if workspace::reject_symlinks(&workspace.root, Path::new(decision_log::LOG)).is_err() {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(workspace.root.join(decision_log::LOG)) else {
+        return;
+    };
+    let count = decision_log::parse(&text).len();
+    if count > 0 {
+        ui::note(format_args!(
+            "{} has {count} decision(s); `wb upgrade --split-decisions` moves each into its \
+             own file in {}/",
+            decision_log::LOG,
+            doc_type.dir
+        ));
+    }
 }
 
 fn plan(
@@ -233,10 +453,21 @@ fn plan(
     // Files the template no longer has: report, never delete.
     for path in old_files.keys() {
         if !new.files.contains_key(path) && root.join(path).exists() {
-            let _ = writeln!(
-                plan.diff,
-                "### {path}\nThe template no longer includes this file. Delete it if the workspace doesn't need it.\n"
-            );
+            if path == decision_log::LOG {
+                // The log holds the workspace's own decisions: never suggest deleting it.
+                let _ = writeln!(
+                    plan.diff,
+                    "### {path}\nThe template no longer includes the decision log: each decision is \
+                     now its own file (`wb new decision \"<title>\"`). Keep this file. If it has \
+                     entries, `wb upgrade --split-decisions` moves them into files and leaves this \
+                     one as a list of links.\n"
+                );
+            } else {
+                let _ = writeln!(
+                    plan.diff,
+                    "### {path}\nThe template no longer includes this file. Delete it if the workspace doesn't need it.\n"
+                );
+            }
             plan.actions.push(Action::Review {
                 path: path.clone(),
                 detail: "removed from template".to_owned(),

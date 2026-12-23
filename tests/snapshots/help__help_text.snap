@@ -88,6 +88,10 @@ Options:
       --var <KEY=VALUE>
           Change a template variable recorded for this workspace (repeatable)
 
+      --split-decisions
+          Also move each entry of notes/decisions.md into its own decision file (in notes/decisions/
+          by default), leaving the log as a list of where each went
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -95,6 +99,7 @@ Examples:
   wb upgrade --dry-run         see what would change
   wb upgrade                   apply it, then review with `git diff`
   wb upgrade --var team=core   change a template variable and render again
+  wb upgrade --split-decisions move notes/decisions.md entries into notes/decisions/
 
 $ wb status --help
 Show every clone and worktree: branch, changes, ahead/behind, PR, owning plan

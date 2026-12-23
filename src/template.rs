@@ -850,6 +850,9 @@ mod tests {
             agents.contains("After each commit in a worktree"),
             "{agents}"
         );
+        // Wrapping up writes decisions as files, not log entries.
+        assert!(agents.contains("`wb new decision \"<title>\"`"), "{agents}");
+        assert!(!agents.contains("decisions.md`:"), "{agents}");
         for (command, section) in [("catchup", "Catching up"), ("wrap", "Wrapping up")] {
             let path = format!(".claude/commands/{command}.md");
             let text = String::from_utf8(with.files[&path].clone()).unwrap();
