@@ -29,6 +29,8 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 5. `wb plan note <plan> "<what it did; what's next>"` after each commit in a worktree, and whenever you stop or change course. Pass `--author <your name>` unless `WORKBAY_AUTHOR` is set. `wb plan show <plan>` prints the plan's state and latest entries.
 6. When the work is finished: `wb plan done <plan>` (or `--abandoned`), then fill in the plan's Outcome section. `wb clean` removes worktrees whose plan is done or whose branch is merged, and keeps any with work that would be lost.
 
+To join an existing workspace: `git clone` the workspace repo, then `wb sync` (clones its repos), `wb brief`, and `wb worktree new --plan <plan>` to recreate a plan's worktrees. Later `wb sync` runs also pull teammates' workspace commits.
+
 A plan argument is its file name, the slug after the date (`fix-login`), or a unique part of either. Inside a worktree a plan claims, `wb plan note "<text>"`, `wb plan show`, and `wb plan done` default to that plan.
 
 ## Other commands

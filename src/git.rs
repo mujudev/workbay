@@ -362,6 +362,11 @@ pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
     Ok(())
 }
 
+/// Forgets worktrees whose directories are gone. Best effort.
+pub fn prune_worktrees(main: &Path) {
+    let _ = process::output(git(main).args(["worktree", "prune"]));
+}
+
 /// The upstream of a local branch, like `origin/fix`, if it has one.
 pub fn upstream(dir: &Path, branch: &str) -> Option<String> {
     let spec = format!("{branch}@{{upstream}}");

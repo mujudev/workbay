@@ -3,7 +3,7 @@
 mod support;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
@@ -969,4 +969,203 @@ fn worktrees_only_pre_approve_pushing_branches_wb_created() {
         .success();
     let shared = read(&root.join("worktrees/app/feature-x/.claude/settings.local.json"));
     assert!(!shared.contains("feature/x"), "{shared}");
+}
+
+/// A workspace with `app`, a plan that claims a worktree on a pushed branch, and the
+/// workspace itself pushed to a bare remote. Returns the root and the remote.
+fn shared_workspace(env: &Env) -> (PathBuf, PathBuf) {
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.stdout(&root, &["plan", "new", "Shared work"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "shared", "--plan", "shared-work"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/shared");
+    fs::write(worktree.join("work.txt"), "work\n").unwrap();
+    env.git(&worktree, &["add", "work.txt"]);
+    env.git(&worktree, &["commit", "-qm", "work"]);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(&root, &["add", "-A"]);
+    env.git(&root, &["commit", "-qm", "plan: shared work"]);
+    let remote = env.path().join("workspace.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.git(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    env.git(&root, &["push", "-q", "-u", "origin", "main"]);
+    (root, remote)
+}
+
+/// A teammate's clone of the workspace at `remote`, synced.
+fn teammate_clone(env: &Env, remote: &Path, name: &str) -> PathBuf {
+    let clone = env.path().join(name);
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    env.wb(&clone).arg("sync").assert().success();
+    clone
+}
+
+#[test]
+fn a_fresh_clone_recreates_a_plans_worktrees() {
+    let env = Env::new();
+    let (_, remote) = shared_workspace(&env);
+    let clone = teammate_clone(&env, &remote, "teammate");
+    // A teammate's worktree isn't drift on this machine: it's information.
+    env.wb(&clone).args(["plan", "check"]).assert().success();
+    env.wb(&clone)
+        .arg("brief")
+        .assert()
+        .success()
+        .stdout(contains("isn't checked out here").and(contains("wb worktree new --plan")));
+    env.wb(&clone)
+        .args(["worktree", "new", "--plan", "shared-work"])
+        .assert()
+        .success()
+        .stderr(contains("worktrees/app/shared"));
+    let worktree = clone.join("worktrees/app/shared");
+    assert!(worktree.join("work.txt").exists());
+    assert_eq!(
+        env.git(&worktree, &["branch", "--show-current"]).trim(),
+        "tester/shared"
+    );
+    env.wb(&clone).args(["plan", "check"]).assert().success();
+}
+
+#[test]
+fn sync_brings_in_teammates_workspace_changes() {
+    let env = Env::new();
+    let (root, remote) = shared_workspace(&env);
+    let clone = teammate_clone(&env, &remote, "teammate");
+    // The first teammate adds a plan and a repo, and pushes.
+    env.stdout(&root, &["plan", "new", "Next thing"]);
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("lib").to_str().unwrap()])
+        .assert()
+        .success();
+    env.git(&root, &["add", "-A"]);
+    env.git(&root, &["commit", "-qm", "plan: next thing"]);
+    env.git(&root, &["push", "-q"]);
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("workspace: fast-forwarded main (1 commit)"));
+    assert!(fs::read_dir(clone.join("notes/plans")).unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with("next-thing.md")
+    }));
+    // The repo it added gets cloned in the same run.
+    assert!(clone.join("repos/lib/.git").exists());
+
+    // Diverged: nothing changes, and it says what to run.
+    fs::write(clone.join("notes/mine.md"), "mine\n").unwrap();
+    env.git(&clone, &["add", "notes/mine.md"]);
+    env.git(&clone, &["commit", "-qm", "notes: mine"]);
+    fs::write(root.join("notes/theirs.md"), "theirs\n").unwrap();
+    env.git(&root, &["add", "notes/theirs.md"]);
+    env.git(&root, &["commit", "-qm", "notes: theirs"]);
+    env.git(&root, &["push", "-q"]);
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("git pull --rebase"));
+    assert!(!clone.join("notes/theirs.md").exists());
+    // And a backup that the remote rejects says the same.
+    env.wb(&clone)
+        .arg("backup")
+        .assert()
+        .failure()
+        .stderr(contains("git pull --rebase"));
+}
+
+#[test]
+fn recreating_worktrees_handles_each_entry_on_its_own() {
+    let env = Env::new();
+    let (_, remote) = shared_workspace(&env);
+    let clone = teammate_clone(&env, &remote, "teammate");
+    let plan = fs::read_dir(clone.join("notes/plans"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("shared-work.md"))
+        .unwrap();
+    // A first entry that can't be recreated: main is checked out in the main clone.
+    let text = read(&plan).replace(
+        "  - repo: app\n    branch: tester/shared\n",
+        "  - repo: app\n    branch: main\n    worktree: worktrees/app/on-main\n  - repo: app\n    branch: tester/shared\n",
+    );
+    assert!(text.contains("on-main"), "{text}");
+    fs::write(&plan, text).unwrap();
+    env.write_config(&format!(
+        "[hooks]\npost_worktree = [\"touch {}\"]\n",
+        env.path().join("hook-ran").display()
+    ));
+    env.wb(&clone)
+        .args(["worktree", "new", "--plan", "shared-work"])
+        .assert()
+        .success()
+        .stderr(
+            contains("skipped worktrees/app/on-main")
+                .and(contains("recreated worktrees/app/shared")),
+        );
+    assert!(clone.join("worktrees/app/shared/work.txt").exists());
+    assert!(env.path().join("hook-ran").exists());
+}
+
+#[test]
+fn a_deleted_worktree_directory_gets_one_message_and_can_be_recreated() {
+    let env = Env::new();
+    let (root, _) = shared_workspace(&env);
+    fs::remove_dir_all(root.join("worktrees/app/shared")).unwrap();
+    let output = env.wb(&root).args(["plan", "check"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.matches("worktrees/app/shared").count(),
+        1,
+        "{stdout}"
+    );
+    env.wb(&root)
+        .args(["worktree", "new", "--plan", "shared-work"])
+        .assert()
+        .success();
+    assert!(root.join("worktrees/app/shared/work.txt").exists());
+}
+
+#[test]
+fn a_reused_path_doesnt_inherit_push_approval() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // fix-login was created by wb; remove it, then check out a shared branch of the same
+    // name from origin at the same path.
+    let worktree = root.join("worktrees/app/fix-login");
+    fs::write(worktree.join("x.txt"), "x\n").unwrap();
+    env.git(&worktree, &["add", "x.txt"]);
+    env.git(&worktree, &["commit", "-qm", "x"]);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.wb(&root)
+        .args(["worktree", "rm", "app", "fix-login"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login"])
+        .assert()
+        .success();
+    let settings = read(&worktree.join(".claude/settings.local.json"));
+    assert!(
+        !settings.contains("Bash(git push origin tester/fix-login)"),
+        "{settings}"
+    );
 }

@@ -29,7 +29,20 @@ pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>
             );
         }
         ui::note(format_args!("pushing to {url}"));
-        return git::push(root);
+        return git::push(root).map_err(|err| {
+            // Rejected because a teammate pushed workspace commits this clone doesn't have?
+            // git's own message went to the terminal, so ask the remote.
+            let behind = git::fetch(root).is_ok()
+                && git::count_commits(root, "HEAD..@{upstream}").is_ok_and(|n| n > 0);
+            if behind {
+                err.context(
+                    "the remote has workspace commits this clone doesn't have: run `wb sync` \
+                     (or `git pull --rebase` if your commits and theirs differ), then `wb backup`",
+                )
+            } else {
+                err
+            }
+        });
     }
     if !github::is_available() {
         bail!(

@@ -870,8 +870,9 @@ pub fn set_repo_field(
     let block_end = (repos_at + 1..close)
         .find(|&i| !lines[i].starts_with([' ', '\t', '-']))
         .unwrap_or(close);
-    let starts: Vec<usize> = (repos_at + 1..block_end)
-        .filter(|&i| lines[i].trim_start().starts_with('-'))
+    let starts: Vec<usize> = entry_starts(&lines[repos_at + 1..block_end])
+        .into_iter()
+        .map(|i| repos_at + 1 + i)
         .collect();
     let (Some(&start), entry_end) = (
         starts.get(index),
@@ -895,6 +896,26 @@ pub fn set_repo_field(
     Ok(updated)
 }
 
+/// The lines of a `repos:` block where its entries start: list items at the first
+/// item's indentation. A list nested inside an entry is indented further and doesn't
+/// count.
+fn entry_starts(block: &[&str]) -> Vec<usize> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let Some(column) = block
+        .iter()
+        .find(|line| line.trim_start().starts_with('-'))
+        .map(|line| indent(line))
+    else {
+        return Vec::new();
+    };
+    block
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim_start().starts_with('-') && indent(line) == column)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 fn is_item_key(line: &str, key: &str) -> bool {
     let trimmed = line.trim_start();
     let trimmed = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_start();
@@ -904,12 +925,7 @@ fn is_item_key(line: &str, key: &str) -> bool {
 /// The line range, within a `repos:` block, of an entry whose `repo:` is a `<...>`
 /// placeholder.
 fn placeholder(block: &[&str]) -> Option<(usize, usize)> {
-    let starts: Vec<usize> = block
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.trim_start().starts_with('-'))
-        .map(|(i, _)| i)
-        .collect();
+    let starts = entry_starts(block);
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(block.len());
         let is_placeholder = block[start..end].iter().any(|line| {
@@ -1295,6 +1311,14 @@ Body.
             set_repo_field(&out, Some(&here("worktrees/web/b")), "pr", "https://x/2").unwrap();
         assert!(out.contains("    pr: https://x/2 # url\n"), "{out}");
         assert!(set_repo_field(&out, None, "pr", "x").is_err());
+        // A nested list inside an entry doesn't shift which entry is which.
+        let nested = "---\nrepos:\n  - repo: app\n    notes:\n      - x\n  - repo: web\n    worktree: worktrees/web/b\n---\n";
+        let out = set_repo_field(nested, Some(&here("worktrees/web/b")), "pr", "u").unwrap();
+        assert!(
+            out.contains("    worktree: worktrees/web/b\n    pr: u\n"),
+            "{out}"
+        );
+        assert!(out.contains("      - x\n  - repo: web"), "{out}");
         assert!(set_repo_field(&out, Some(&here("worktrees/nope")), "pr", "x").is_err());
     }
 

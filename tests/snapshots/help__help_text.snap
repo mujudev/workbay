@@ -40,6 +40,8 @@ Get started:
   wb worktree new <repo> <topic>  start a task in its own worktree (alias: wt)
   wb status                       see every clone, worktree, PR, and owning plan
 
+Join a teammate's workspace: `git clone <url>`, then `wb sync` and `wb brief` in it.
+
 Any other command runs `wb-<command>` from your PATH, so you can add your own.
 Docs: https://github.com/mujudev/workbay
 
@@ -148,7 +150,9 @@ $ wb sync --help
 Clone missing repos, then fetch and fast-forward the rest.
 
 A main clone is fast-forwarded only when it's clean and on its default branch; otherwise it's
-fetched and left alone. Repos sync in parallel.
+fetched and left alone. Repos sync in parallel. With no repos named, the workspace repo comes first:
+it's fast-forwarded from its remote when that's safe, so teammates' plans, notes, and new repos
+arrive; otherwise it says what to run.
 
 Usage: wb sync [OPTIONS] [REPOS]...
 
@@ -255,11 +259,12 @@ are copied from the main clone, the template's worktree files (like CLAUDE.local
 agents back to the workspace) are written and hidden from git, and the install command for the
 repo's lockfile is suggested or run.
 
-Usage: wb worktree new [OPTIONS] <REPO> [BRANCH]
+Usage: wb worktree new [OPTIONS] [REPO] [BRANCH]
 
 Arguments:
-  <REPO>
-          Repo name (a directory under repos/)
+  [REPO]
+          Repo name (a directory under repos/). Leave it out, with --plan, to recreate the plan's
+          recorded worktrees (on a fresh clone of the workspace, say)
 
   [BRANCH]
           Branch: an existing one is checked out as is; a new one gets your branch prefix
@@ -282,7 +287,8 @@ Options:
 
       --plan <PLAN>
           Record the worktree in this plan's `repos:` block (a file name, the slug after the date,
-          or a unique part of either), and mark a draft plan active
+          or a unique part of either), and mark a draft plan active. Without a repo, recreate the
+          worktrees the plan records that aren't here
 
   -h, --help
           Print help (see a summary with '-h')
@@ -294,6 +300,7 @@ Examples:
   wb worktree new api spike --base v2.0   a new branch starting at v2.0
   wb worktree new api fix-login --plan fix-login
                                           and record it in that plan's `repos:`
+  wb worktree new --plan fix-login        recreate that plan's worktrees on this machine
 
 $ wb worktree remove --help
 Remove a worktree; refuses if work would be lost.

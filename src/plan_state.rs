@@ -132,12 +132,30 @@ pub enum Drift {
     /// A done or abandoned plan's worktree with commits on no remote.
     UnpushedWork { worktree: String, commits: usize },
     /// An open plan names a worktree that doesn't exist.
-    MissingWorktree { worktree: String },
+    MissingWorktree {
+        worktree: String,
+        /// Its branch is here or on origin: it's only not checked out on this machine
+        /// (a fresh clone, say), and `wb worktree new --plan` recreates it.
+        #[serde(default)]
+        recreatable: bool,
+    },
     /// The plan file has changes not committed to the workspace.
     UnsavedEdits,
 }
 
 impl Drift {
+    /// A worktree that exists, just not on this machine (a teammate's, or one this clone
+    /// hasn't recreated yet): information, not drift.
+    pub fn is_elsewhere(&self) -> bool {
+        matches!(
+            self,
+            Self::MissingWorktree {
+                recreatable: true,
+                ..
+            }
+        )
+    }
+
     /// What's wrong, and what to do about it.
     pub fn describe(&self, plan: &Plan) -> String {
         let file = format!("notes/plans/{}", plan.file_name);
@@ -159,7 +177,14 @@ impl Drift {
                 "{worktree}: {commits} commit(s) on no remote, but {file} is {status}; push \
                  them or decide what to keep before removing the worktree"
             ),
-            Self::MissingWorktree { worktree } => {
+            Self::MissingWorktree {
+                worktree,
+                recreatable: true,
+            } => format!(
+                "{file} names {worktree}, which isn't checked out here; \
+                 `wb worktree new --plan {name}` recreates it"
+            ),
+            Self::MissingWorktree { worktree, .. } => {
                 format!("{file} names {worktree}, which doesn't exist; fix its `repos:` block")
             }
             Self::UnsavedEdits => format!(
@@ -346,11 +371,29 @@ pub fn main_clone_edits(workspace: &Workspace, rows: &[Row]) -> Vec<String> {
         .collect()
 }
 
+/// Plans' worktrees that aren't checked out on this machine, with how to recreate them.
+pub fn elsewhere(views: &[PlanView<'_>]) -> Vec<String> {
+    views
+        .iter()
+        .flat_map(|view| {
+            view.drift
+                .iter()
+                .filter(|drift| drift.is_elsewhere())
+                .map(|drift| drift.describe(view.plan))
+        })
+        .collect()
+}
+
 /// Every drift message for `views`, then one for each worktree no plan claims.
 pub fn findings(views: &[PlanView<'_>], unclaimed: &[&Row]) -> Vec<String> {
     views
         .iter()
-        .flat_map(|view| view.drift.iter().map(|drift| drift.describe(view.plan)))
+        .flat_map(|view| {
+            view.drift
+                .iter()
+                .filter(|drift| !drift.is_elsewhere())
+                .map(|drift| drift.describe(view.plan))
+        })
         .chain(unclaimed.iter().map(|row| describe_unclaimed(row)))
         .collect()
 }
@@ -432,6 +475,7 @@ fn examine(
             if plan.is_open() {
                 drift.push(Drift::MissingWorktree {
                     worktree: row.path.clone(),
+                    recreatable: false,
                 });
             }
             continue;
@@ -481,22 +525,85 @@ fn examine(
             let Some(worktree) = entry.worktree.as_deref().map(|w| w.trim_end_matches('/')) else {
                 continue;
             };
-            // The template's placeholder, or a worktree that exists (even if another
-            // plan claims it).
+            // The template's placeholder, or a worktree git knows (even if another plan
+            // claims it, or its directory is gone: the rows above report that).
             if worktree.is_empty()
                 || worktree.contains('<')
-                || all_rows
-                    .iter()
-                    .any(|row| row.path == worktree && !row.missing)
+                || all_rows.iter().any(|row| row.path == worktree)
             {
                 continue;
             }
             drift.push(Drift::MissingWorktree {
                 worktree: worktree.to_owned(),
+                recreatable: recreatable(workspace, entry).is_ok(),
             });
         }
     }
     (activity, drift)
+}
+
+/// A recorded worktree that `wb worktree new --plan` can recreate on this machine.
+pub struct Recreatable {
+    pub repo: String,
+    pub branch: String,
+    pub worktree: String,
+}
+
+/// Whether a plan's `repos:` entry can be recreated here: a plain recorded path
+/// (`worktrees/<repo>/<name>`) that doesn't exist, in a cloned repo that has the branch,
+/// locally or on origin. Otherwise why not, or `None` for an entry that isn't a worktree
+/// at all (the template's placeholder). Plan contents are untrusted, so names and paths
+/// are checked first. Drift and `wb worktree new --plan` share this, so they agree.
+pub fn recreatable(
+    workspace: &Workspace,
+    entry: &plans::PlanRepo,
+) -> Result<Recreatable, Option<String>> {
+    let (Some(repo), Some(branch), Some(worktree)) = (
+        entry.repo.as_deref(),
+        entry.branch.as_deref(),
+        entry.worktree.as_deref().map(|w| w.trim_end_matches('/')),
+    ) else {
+        return Err(None);
+    };
+    if repo.contains('<') || branch.contains('<') || worktree.contains('<') {
+        return Err(None);
+    }
+    crate::commands::vars::validate_name("repo", repo).map_err(|err| Some(format!("{err:#}")))?;
+    let parts: Vec<&str> = worktree.split('/').collect();
+    let recorded_path = matches!(
+        parts.as_slice(),
+        ["worktrees", in_repo, slug]
+            if *in_repo == repo && crate::commands::vars::validate_name("worktree", slug).is_ok()
+    );
+    if !recorded_path {
+        return Err(Some(format!(
+            "a recorded worktree should be worktrees/{repo}/<name>"
+        )));
+    }
+    if crate::workspace::reject_symlinks(&workspace.root, Path::new(worktree)).is_err() {
+        return Err(Some(
+            "it's inside a symlink, which workbay doesn't follow".to_owned(),
+        ));
+    }
+    if workspace.root.join(worktree).exists() {
+        return Err(Some("it's already here".to_owned()));
+    }
+    let main = workspace.repo_dir(repo);
+    if !main.join(".git").exists() {
+        return Err(Some(format!(
+            "repos/{repo} isn't cloned; run `wb sync` first"
+        )));
+    }
+    let available = git::ref_exists(&main, &format!("refs/heads/{branch}"))
+        || git::ref_exists(&main, &format!("refs/remotes/origin/{branch}"));
+    if !available {
+        return Err(Some(format!("branch {branch} isn't here or on origin")));
+    }
+    Ok(Recreatable {
+        repo: repo.to_owned(),
+        branch: branch.to_owned(),
+        worktree: worktree.to_owned(),
+    })
 }
 
 #[cfg(test)]

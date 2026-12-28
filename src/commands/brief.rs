@@ -60,13 +60,16 @@ fn render() -> Result<String> {
         if let Ok(rows) = &rows {
             drift.extend(plan_state::main_clone_edits(&workspace, rows));
         }
-        return Ok(workspace_brief(
-            &workspace,
-            &plans,
-            rows.as_deref(),
-            &state,
-            &drift,
-        ));
+        let mut out = workspace_brief(&workspace, &plans, rows.as_deref(), &state, &drift);
+        // Not drift: worktrees that exist, just not on this machine.
+        let elsewhere = plan_state::elsewhere(&views);
+        if !elsewhere.is_empty() {
+            out.push_str("\nNot checked out on this machine:\n");
+            for line in elsewhere {
+                let _ = writeln!(out, "- {line}");
+            }
+        }
+        return Ok(out);
     };
     // Only the drift of the plan that claims this worktree.
     let claimant = plans::claiming_plan(&plans, &row.repo, &row.path, row.branch.as_deref());

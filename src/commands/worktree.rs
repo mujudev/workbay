@@ -21,7 +21,10 @@ use crate::{
 pub fn run(command: &WorktreeCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
     match command {
-        WorktreeCommand::New(args) => new(&workspace, args),
+        WorktreeCommand::New(args) => match args.repo.as_deref() {
+            Some(repo) => new(&workspace, args, repo),
+            None => recreate(&workspace, args),
+        },
         WorktreeCommand::Remove {
             repo,
             worktree,
@@ -31,9 +34,9 @@ pub fn run(command: &WorktreeCommand) -> Result<()> {
     }
 }
 
-fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
+fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> {
     let config = Config::load()?;
-    let main = workspace.require_clone(&args.repo)?;
+    let main = workspace.require_clone(repo)?;
     // Find the plan before creating anything, so a typo fails early.
     let owning_plan = args
         .plan
@@ -46,12 +49,12 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     let default_branch = git::default_branch(&main)?;
     let origin_default = format!("origin/{default_branch}");
     if let Err(err) = fetched {
-        ui::warn(format_args!("couldn't fetch {}: {err:#}", args.repo));
+        ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
         ui::note(format_args!(
             "starting from {origin_default} as of the last fetch; run `wb sync` once the remote is reachable"
         ));
     }
-    let repo_worktrees = workspace.worktrees_dir().join(&args.repo);
+    let repo_worktrees = workspace.worktrees_dir().join(repo);
 
     let (path, branch) = if let Some(number) = args.pr {
         if !github::is_available() {
@@ -81,36 +84,146 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
             .branch
             .as_deref()
             .context("give a branch name or --pr <number>")?;
-        check_out_branch(workspace, &config, &main, args, requested, &origin_default)?
+        check_out_branch(
+            workspace,
+            &config,
+            &main,
+            args,
+            repo,
+            requested,
+            &origin_default,
+        )?
     };
 
     copy_ignored_files(&main, &path, &config)?;
-    write_worktree_files(workspace, &config, &args.repo, &branch, &path);
+    write_worktree_files(workspace, &config, repo, &branch, &path);
     install_dependencies(&path, &config, args)?;
     let relative = workspace.relative(&path);
-    hooks::run(
-        "post_worktree",
-        &config.hooks.post_worktree,
-        &path,
-        &[
-            ("WORKBAY_ROOT", workspace.root.display().to_string()),
-            ("WORKBAY_NAME", workspace.name().to_owned()),
-            ("WORKBAY_REPO", args.repo.clone()),
-            ("WORKBAY_BRANCH", branch.clone()),
-            ("WORKBAY_WORKTREE", path.display().to_string()),
-        ],
-    );
+    run_worktree_hook(workspace, &config, repo, &branch, &path);
     match &owning_plan {
-        Some(found) => record_in_plan(workspace, found, &args.repo, &branch, &relative),
+        Some(found) => record_in_plan(workspace, found, repo, &branch, &relative),
         None => ui::note(format_args!(
-            "record this in your plan: repo={} branch={branch} worktree={relative} \
-             (or pass --plan <plan> next time)",
-            args.repo
+            "record this in your plan: repo={repo} branch={branch} worktree={relative} \
+             (or pass --plan <plan> next time)"
         )),
     }
     println!("{}", path.display());
     shell::request_cd(&path)?;
     Ok(())
+}
+
+/// `wb worktree new --plan <plan>` with no repo: creates the worktrees the plan records
+/// that aren't here, at their recorded paths, on their recorded branches (see
+/// `plan_state::recreatable`). Each entry is on its own: one that fails is reported and
+/// the rest still get made.
+fn recreate(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
+    if args.pr.is_some() || args.base.is_some() || args.branch.is_some() {
+        bail!(
+            "to recreate a plan's worktrees, pass only --plan; to make one worktree, name its repo"
+        );
+    }
+    let query = args
+        .plan
+        .as_deref()
+        .context("name a repo, or a plan with --plan")?;
+    let config = Config::load()?;
+    let plan = find_plan(workspace, query)?;
+    let mut created = Vec::new();
+    for entry in plan.meta.repos.iter().flatten() {
+        let shown = entry.worktree.clone().unwrap_or_default();
+        let target = match plan_state::recreatable(workspace, entry) {
+            Ok(target) => target,
+            Err(None) => continue,
+            Err(Some(reason)) if reason == "it's already here" => {
+                ui::note(format_args!("{shown} is already here"));
+                continue;
+            }
+            Err(Some(reason)) => {
+                ui::warn(format_args!("skipped {shown}: {reason}"));
+                continue;
+            }
+        };
+        match recreate_one(workspace, &config, args, &target) {
+            Ok(path) => {
+                ui::note(format_args!(
+                    "recreated {} on {}",
+                    target.worktree, target.branch
+                ));
+                println!("{}", path.display());
+                created.push(path);
+            }
+            Err(err) => ui::warn(format_args!("skipped {}: {err:#}", target.worktree)),
+        }
+    }
+    match created.as_slice() {
+        [] => ui::note(format_args!(
+            "nothing recreated from notes/plans/{}",
+            plan.file_name
+        )),
+        [only] => {
+            shell::request_cd(only)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Recreates one recorded worktree, set up like `wb worktree new` sets one up.
+fn recreate_one(
+    workspace: &Workspace,
+    config: &Config,
+    args: &WorktreeNewArgs,
+    target: &plan_state::Recreatable,
+) -> Result<PathBuf> {
+    let main = workspace.require_clone(&target.repo)?;
+    if let Err(err) = git::fetch(&main) {
+        ui::warn(format_args!("couldn't fetch {}: {err:#}", target.repo));
+    }
+    // A worktree whose directory was deleted is still registered until pruned.
+    git::prune_worktrees(&main);
+    let path = workspace.root.join(&target.worktree);
+    let upstream = format!("origin/{}", target.branch);
+    let checkout = if git::ref_exists(&main, &format!("refs/heads/{}", target.branch)) {
+        Checkout::Existing {
+            branch: &target.branch,
+        }
+    } else {
+        Checkout::Track {
+            branch: &target.branch,
+            upstream: &upstream,
+        }
+    };
+    fs::create_dir_all(path.parent().context("a worktree path has a parent")?)?;
+    git::add_worktree(&main, &path, checkout)?;
+    // Not created by wb here: no record that would pre-approve pushing it.
+    let _ = records::set(workspace, &target.repo, records::CREATED, &path, "");
+    copy_ignored_files(&main, &path, config)?;
+    write_worktree_files(workspace, config, &target.repo, &target.branch, &path);
+    install_dependencies(&path, config, args)?;
+    run_worktree_hook(workspace, config, &target.repo, &target.branch, &path);
+    Ok(path)
+}
+
+/// Runs your `post_worktree` hooks in a new worktree.
+fn run_worktree_hook(
+    workspace: &Workspace,
+    config: &Config,
+    repo: &str,
+    branch: &str,
+    path: &Path,
+) {
+    hooks::run(
+        "post_worktree",
+        &config.hooks.post_worktree,
+        path,
+        &[
+            ("WORKBAY_ROOT", workspace.root.display().to_string()),
+            ("WORKBAY_NAME", workspace.name().to_owned()),
+            ("WORKBAY_REPO", repo.to_owned()),
+            ("WORKBAY_BRANCH", branch.to_owned()),
+            ("WORKBAY_WORKTREE", path.display().to_string()),
+        ],
+    );
 }
 
 /// Creates the worktree for a branch: checks out the branch if it exists here or on
@@ -120,10 +233,11 @@ fn check_out_branch(
     config: &Config,
     main: &Path,
     args: &WorktreeNewArgs,
+    repo: &str,
     requested: &str,
     origin_default: &str,
 ) -> Result<(PathBuf, String)> {
-    let repo_worktrees = workspace.worktrees_dir().join(&args.repo);
+    let repo_worktrees = workspace.worktrees_dir().join(repo);
     let (branch, slug) = branch_and_slug(workspace, config, main, requested)?;
     let path = repo_worktrees.join(&slug);
     ensure_free(workspace, &path)?;
@@ -151,9 +265,10 @@ fn check_out_branch(
     git::add_worktree(main, &path, checkout)?;
     // Worktree files pre-approve pushing a branch wb created, never one that existed
     // (a shared branch, or someone else's), so remember which this was.
-    if created {
-        let _ = records::set(workspace, &args.repo, records::CREATED, &path, &branch);
-    }
+    // Always written, so a branch that existed never inherits the record of an earlier
+    // worktree at the same path.
+    let value = if created { branch.as_str() } else { "" };
+    let _ = records::set(workspace, repo, records::CREATED, &path, value);
     ui::note(format_args!("created worktree for {branch}"));
     Ok((path, branch))
 }
@@ -472,6 +587,8 @@ pub fn remove_checked(
     }
 
     let relative = workspace.relative(path);
+    // While the path still exists (records are keyed by it).
+    let _ = records::set(workspace, repo, records::CREATED, path, "");
     let shell_inside = env::current_dir().is_ok_and(|cwd| is_within(&cwd, path));
     let files_key = worktree_files::key(workspace, repo, path);
     git::remove_worktree(

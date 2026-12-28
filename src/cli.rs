@@ -12,6 +12,8 @@ Get started:
   wb worktree new <repo> <topic>  start a task in its own worktree (alias: wt)
   wb status                       see every clone, worktree, PR, and owning plan
 
+Join a teammate's workspace: `git clone <url>`, then `wb sync` and `wb brief` in it.
+
 Any other command runs `wb-<command>` from your PATH, so you can add your own.
 Docs: https://github.com/mujudev/workbay";
 
@@ -60,7 +62,8 @@ Examples:
   wb worktree new api --pr 123            pull request #123
   wb worktree new api spike --base v2.0   a new branch starting at v2.0
   wb worktree new api fix-login --plan fix-login
-                                          and record it in that plan's `repos:`";
+                                          and record it in that plan's `repos:`
+  wb worktree new --plan fix-login        recreate that plan's worktrees on this machine";
 
 const WORKTREE_RM_EXAMPLES: &str = "\
 Examples:
@@ -210,7 +213,9 @@ pub enum Command {
     /// Clone missing repos, then fetch and fast-forward the rest.
     ///
     /// A main clone is fast-forwarded only when it's clean and on its default branch;
-    /// otherwise it's fetched and left alone. Repos sync in parallel.
+    /// otherwise it's fetched and left alone. Repos sync in parallel. With no repos named,
+    /// the workspace repo comes first: it's fast-forwarded from its remote when that's safe,
+    /// so teammates' plans, notes, and new repos arrive; otherwise it says what to run.
     #[command(after_help = SYNC_EXAMPLES)]
     Sync(SyncArgs),
     /// Add, list, or remove the repos the workspace uses.
@@ -433,11 +438,12 @@ pub enum WorktreeCommand {
 
 #[derive(Debug, Args)]
 pub struct WorktreeNewArgs {
-    /// Repo name (a directory under repos/).
-    pub repo: String,
+    /// Repo name (a directory under repos/). Leave it out, with --plan, to recreate the
+    /// plan's recorded worktrees (on a fresh clone of the workspace, say).
+    #[arg(required_unless_present = "plan")]
+    pub repo: Option<String>,
 
     /// Branch: an existing one is checked out as is; a new one gets your branch prefix.
-    #[arg(required_unless_present = "pr")]
     pub branch: Option<String>,
 
     /// Check out this pull request instead (works for forks; needs gh).
@@ -457,7 +463,8 @@ pub struct WorktreeNewArgs {
     pub no_install: bool,
 
     /// Record the worktree in this plan's `repos:` block (a file name, the slug after the
-    /// date, or a unique part of either), and mark a draft plan active.
+    /// date, or a unique part of either), and mark a draft plan active. Without a repo,
+    /// recreate the worktrees the plan records that aren't here.
     #[arg(long, value_name = "PLAN")]
     pub plan: Option<String>,
 }

@@ -139,7 +139,7 @@ Worktrees no plan claims are listed after the plans, then any drift: places wher
 - **Unlogged commits:** commits in a plan's worktrees made since its last `wb plan note` (which records each worktree's commit), or, for a log edited by hand, dated after its last entry.
 - **Merged but open:** a merged pull request on a plan that's still open (needs `gh`).
 - **Unpushed work:** a done or abandoned plan whose worktree has commits on no remote.
-- **Missing worktree:** an open plan names a worktree that doesn't exist.
+- **Missing worktree:** an open plan names a worktree that doesn't exist. One whose branch is here or on the remote (a teammate's, or one a fresh clone hasn't recreated) isn't drift: `wb brief` lists it under "Not checked out on this machine", and `wb worktree new --plan <plan>` recreates it.
 - **Unsaved edits:** plan changes not committed to the workspace, so other sessions and machines don't see them.
 - **Unclaimed worktree:** a worktree no plan claims.
 - **Edits in a main clone:** changes to tracked files in `repos/<repo>`, which should stay clean on its default branch (untracked files like `.env` are fine).
@@ -229,13 +229,16 @@ wb backup
 
 The first time, `wb backup` creates a private GitHub repo for the workspace and pushes to it. After that it pushes to the same remote. The workspace repo holds your plans, notes, and configuration, and not the code: `repos/` and `worktrees/` are gitignored.
 
-On another machine, clone the workspace repo and rebuild it:
+On another machine, or to join a teammate's workspace, clone the workspace repo and rebuild it:
 
 ```sh
 git clone git@github.com:you/billing-fix.git && cd billing-fix
-wb sync           # clones every repo in workbay.toml
-wb worktree new billing-api fix-rounding   # recreate the worktrees you need
+wb sync                                 # clones every repo in workbay.toml
+wb brief                                # what's going on, and what's waiting on you
+wb worktree new --plan fix-rounding     # recreate a plan's worktrees, on their branches
 ```
+
+Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. Your new branches get your own prefix, whoever created the workspace.
 
 Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
 

@@ -2,6 +2,8 @@
 //! fast-forwarding each main clone when it's clean and on its default branch. Repos
 //! sync in parallel.
 
+use std::path::Path;
+
 use anyhow::{Result, bail};
 
 use crate::cli::SyncArgs;
@@ -10,7 +12,11 @@ use crate::workspace::Workspace;
 use crate::{git, manifest, parallel, ui};
 
 pub fn run(args: &SyncArgs) -> Result<()> {
-    let workspace = Workspace::discover()?;
+    let mut workspace = Workspace::discover()?;
+    // The workspace repo first, so repos a teammate added to workbay.toml are cloned below.
+    if args.repos.is_empty() && update_workspace(&workspace.root) {
+        workspace = Workspace::open(&workspace.root)?;
+    }
     let mut selected: Vec<Repo> = Vec::new();
     if args.repos.is_empty() {
         selected.clone_from(&workspace.manifest.repos);
@@ -67,6 +73,68 @@ pub fn run(args: &SyncArgs) -> Result<()> {
         bail!("{failed} repo(s) failed to sync");
     }
     Ok(())
+}
+
+/// Brings the workspace repo up to its upstream when that's safe: a fast-forward that
+/// touches no uncommitted file (git refuses otherwise). Diverged or blocked, it changes
+/// nothing and says what to run. Returns whether it moved.
+fn update_workspace(root: &Path) -> bool {
+    if !root.join(".git").exists() {
+        return false;
+    }
+    let Ok(Some(branch)) = git::current_branch(root) else {
+        return false;
+    };
+    // Only a branch that tracks origin: `wb backup` pushes there.
+    let Some(upstream) = git::upstream(root, &branch).filter(|u| u.starts_with("origin/")) else {
+        return false;
+    };
+    if let Err(err) = git::fetch(root) {
+        ui::warn(format_args!("workspace: couldn't fetch: {err:#}"));
+        return false;
+    }
+    let count = |range: &str| git::count_commits(root, range).unwrap_or(0);
+    let (behind, ahead) = (count("HEAD..@{upstream}"), count("@{upstream}..HEAD"));
+    let commits = |n: usize| {
+        if n == 1 {
+            "1 commit".to_owned()
+        } else {
+            format!("{n} commits")
+        }
+    };
+    match (behind, ahead) {
+        (0, _) => {
+            ui::note(format_args!(
+                "workspace: {branch} is up to date with {upstream}"
+            ));
+            false
+        }
+        (behind, 0) => {
+            if let Ok(true) = git::fast_forward(root, &upstream) {
+                ui::note(format_args!(
+                    "workspace: fast-forwarded {branch} ({})",
+                    commits(behind)
+                ));
+                true
+            } else {
+                ui::warn(format_args!(
+                    "workspace: {} behind {upstream}, but uncommitted changes are in the way; \
+                     commit or stash them, then run `git pull` in the workspace",
+                    commits(behind)
+                ));
+                false
+            }
+        }
+        (behind, ahead) => {
+            ui::warn(format_args!(
+                "workspace: {} here and {} on {upstream} that the other doesn't have; run \
+                 `git pull --rebase` in the workspace, then `wb backup`",
+                commits(ahead),
+                commits(behind)
+            ));
+            false
+        }
+    }
 }
 
 struct Outcome {
