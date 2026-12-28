@@ -463,8 +463,9 @@ pub fn warn_unlogged(
     let unlogged = plan_state::unlogged_commits(workspace, plan, repo, path, default_branch);
     if unlogged > 0 {
         ui::warn(format_args!(
-            "{relative}: {unlogged} commit(s) newer than the last progress log entry in \
+            "{relative}: {} newer than the last progress log entry in \
              notes/plans/{}; log what they did with `wb plan note {} \"...\"`",
+            ui::count(unlogged, "commit", "commits"),
             plan.file_name,
             plans::command_name(plan)
         ));
@@ -632,7 +633,20 @@ fn show(workspace: &Workspace, query: Option<&str>, log: usize, json: bool) -> R
             vec![
                 dash(&entry.repo),
                 dash(&entry.branch),
-                dash(&entry.worktree),
+                match entry.worktree.as_deref().filter(|w| !w.is_empty()) {
+                    // Recorded, but not on this machine (a teammate's, or removed).
+                    // Plan contents are untrusted: only a plain path in the workspace.
+                    Some(worktree)
+                        if Path::new(worktree)
+                            .components()
+                            .all(|c| matches!(c, Component::Normal(_)))
+                            && workspace::reject_symlinks(&workspace.root, Path::new(worktree))
+                                .is_ok_and(|()| !workspace.root.join(worktree).exists()) =>
+                    {
+                        format!("{worktree} (not here)")
+                    }
+                    _ => dash(&entry.worktree),
+                },
                 dash(&entry.pr),
             ]
         })

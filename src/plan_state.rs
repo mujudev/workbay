@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::commands::status::Row;
 use crate::plans::{self, Plan};
 use crate::workspace::Workspace;
-use crate::{git, records};
+use crate::{git, records, ui};
 
 /// A plan's state, most urgent first (the order `wb status --by-plan` sorts by).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -163,8 +163,9 @@ impl Drift {
         let status = plan.status();
         match self {
             Self::UnloggedCommits { worktree, commits } => format!(
-                "{worktree}: {commits} commit(s) newer than the last progress log entry in \
-                 {file}; log them with `wb plan note {name} \"<what they did; what's next>\"`"
+                "{worktree}: {} newer than the last progress log entry in \
+                 {file}; log them with `wb plan note {name} \"<what they did; what's next>\"`",
+                ui::count(*commits, "commit", "commits")
             ),
             Self::MergedButOpen {
                 worktree,
@@ -174,8 +175,9 @@ impl Drift {
                  {status}; finish it with `wb plan done {name}`"
             ),
             Self::UnpushedWork { worktree, commits } => format!(
-                "{worktree}: {commits} commit(s) on no remote, but {file} is {status}; push \
-                 them or decide what to keep before removing the worktree"
+                "{worktree}: {} on no remote, but {file} is {status}; push \
+                 them or decide what to keep before removing the worktree",
+                ui::count(*commits, "commit", "commits")
             ),
             Self::MissingWorktree {
                 worktree,
@@ -393,10 +395,11 @@ pub fn main_clone_edits(workspace: &Workspace, rows: &[Row]) -> Vec<String> {
                 git::change_count(&workspace.root.join(&row.path), git::Untracked::Exclude).ok()?;
             (changes > 0).then(|| {
                 format!(
-                    "{}: {changes} change(s) to tracked files in the main clone; move them to a \
+                    "{}: {} to tracked files in the main clone; move them to a \
                      worktree (`git stash` there, `git stash pop` in the worktree), so `wb sync` \
                      can keep it current",
-                    row.path
+                    row.path,
+                    ui::count(changes, "change", "changes")
                 )
             })
         })

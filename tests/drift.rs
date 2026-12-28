@@ -145,7 +145,7 @@ fn status_by_plan_lists_each_plans_drift() {
 
     let text = env.stdout(&root, &["status", "--by-plan", "--offline"]);
     assert!(
-        text.contains("1 commit(s) newer than the last progress log entry"),
+        text.contains("1 commit newer than the last progress log entry"),
         "{text}"
     );
 }
@@ -162,7 +162,7 @@ fn plan_check_exits_nonzero_on_drift() {
         .assert()
         .code(1)
         .stdout(contains(
-            "worktrees/app/unlogged: 1 commit(s) newer than the last progress log entry",
+            "worktrees/app/unlogged: 1 commit newer than the last progress log entry",
         ));
     let stem = fine.file_stem().unwrap().to_str().unwrap();
     env.wb(&root)
@@ -194,7 +194,7 @@ fn brief_and_doctor_report_drift() {
         .args(["worktree", "new", "app", "stray"])
         .assert()
         .success();
-    let unlogged = "worktrees/app/unlogged: 1 commit(s) newer than the last progress log entry";
+    let unlogged = "worktrees/app/unlogged: 1 commit newer than the last progress log entry";
     let stray = "worktrees/app/stray: no plan claims it";
 
     env.wb(&root).arg("brief").assert().success().stdout(
@@ -336,16 +336,16 @@ fn edits_in_a_main_clone_are_drift() {
         .args(["plan", "check"])
         .assert()
         .failure()
-        .stdout(contains("repos/app: 1 change(s) to tracked files").and(contains("worktree")));
+        .stdout(contains("repos/app: 1 change to tracked files").and(contains("worktree")));
     env.wb(&root)
         .arg("brief")
         .assert()
         .success()
-        .stdout(contains("repos/app: 1 change(s) to tracked files"));
+        .stdout(contains("repos/app: 1 change to tracked files"));
     env.wb(&root)
         .arg("doctor")
         .assert()
-        .stdout(contains("repos/app: 1 change(s) to tracked files"));
+        .stdout(contains("repos/app: 1 change to tracked files"));
 }
 
 #[test]

@@ -100,12 +100,32 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
     install_dependencies(&path, &config, args)?;
     let relative = workspace.relative(&path);
     run_worktree_hook(workspace, &config, repo, &branch, &path);
-    match &owning_plan {
-        Some(found) => record_in_plan(workspace, found, repo, &branch, &relative),
-        None => ui::note(format_args!(
-            "record this in your plan: repo={repo} branch={branch} worktree={relative} \
-             (or pass --plan <plan> next time)"
-        )),
+    if let Some(found) = &owning_plan {
+        record_in_plan(workspace, found, repo, &branch, &relative);
+    } else {
+        // A plan that already lists the worktree (a teammate's, say) needs nothing.
+        let all = plans::load_all(&workspace.root).unwrap_or_default();
+        match plans::claiming_plan(&all, repo, &relative, Some(&branch)) {
+            // Only an open plan: a done one on a reused path or branch isn't this work's.
+            Some(plan) if plan.is_open() => ui::note(format_args!(
+                "notes/plans/{} already records it",
+                plan.file_name
+            )),
+            claimant => {
+                if let Some(plan) = claimant {
+                    ui::warn(format_args!(
+                        "notes/plans/{} ({}) also names this worktree or branch; record the new \
+                         work in a plan of its own",
+                        plan.file_name,
+                        plan.status()
+                    ));
+                }
+                ui::note(format_args!(
+                    "record this in your plan: repo={repo} branch={branch} worktree={relative} \
+                     (or pass --plan <plan> next time)"
+                ));
+            }
+        }
     }
     println!("{}", path.display());
     shell::request_cd(&path)?;
@@ -195,11 +215,19 @@ fn recreate_one(
     };
     fs::create_dir_all(path.parent().context("a worktree path has a parent")?)?;
     git::add_worktree(&main, &path, checkout)?;
-    // Not created by wb here: no record that would pre-approve pushing it.
+    // Not created by wb here: no record that would pre-approve pushing it. From here the
+    // worktree exists, so setup problems are warnings, and the hook still runs.
     let _ = records::set(workspace, &target.repo, records::CREATED, &path, "");
-    copy_ignored_files(&main, &path, config)?;
+    if let Err(err) = copy_ignored_files(&main, &path, config) {
+        ui::warn(format_args!(
+            "{}: couldn't copy files from the main clone: {err:#}",
+            target.worktree
+        ));
+    }
     write_worktree_files(workspace, config, &target.repo, &target.branch, &path);
-    install_dependencies(&path, config, args)?;
+    if let Err(err) = install_dependencies(&path, config, args) {
+        ui::warn(format_args!("{}: {err:#}", target.worktree));
+    }
     run_worktree_hook(workspace, config, &target.repo, &target.branch, &path);
     Ok(path)
 }
@@ -262,6 +290,7 @@ fn check_out_branch(
         ));
     }
     let created = matches!(checkout, Checkout::NewBranch { .. });
+    let upstream_exists = git::ref_exists(main, &format!("refs/remotes/{upstream}"));
     git::add_worktree(main, &path, checkout)?;
     // Worktree files pre-approve pushing a branch wb created, never one that existed
     // (a shared branch, or someone else's), so remember which this was.
@@ -269,7 +298,15 @@ fn check_out_branch(
     // worktree at the same path.
     let value = if created { branch.as_str() } else { "" };
     let _ = records::set(workspace, repo, records::CREATED, &path, value);
-    ui::note(format_args!("created worktree for {branch}"));
+    match (created, upstream_exists) {
+        (true, _) => ui::note(format_args!("created worktree for {branch}, a new branch")),
+        (false, true) => ui::note(format_args!(
+            "created worktree for the existing branch {branch} (tracking origin/{branch})"
+        )),
+        (false, false) => ui::note(format_args!(
+            "created worktree for the existing branch {branch}"
+        )),
+    }
     Ok((path, branch))
 }
 
@@ -576,13 +613,19 @@ pub fn remove_checked(
     if safety != Safety::Force {
         let changes = git::change_count(path, git::Untracked::Include)?;
         if changes > 0 {
-            bail!("{label} has {changes} uncommitted change(s); commit them or pass --force");
+            bail!(
+                "{label} has {}; commit them or pass --force",
+                ui::count(changes, "uncommitted change", "uncommitted changes")
+            );
         }
     }
     if safety == Safety::KeepWork {
         let unpushed = git::unpushed_commits(path)?;
         if unpushed > 0 {
-            bail!("{label} has {unpushed} commit(s) not on any remote; push them or pass --force");
+            bail!(
+                "{label} has {} not on any remote; push them or pass --force",
+                ui::count(unpushed, "commit", "commits")
+            );
         }
     }
 
@@ -628,6 +671,21 @@ pub fn remove_checked(
         };
         if deleted {
             match (merged_into, upstream) {
+                (Some(default), Some(upstream))
+                    if git::ref_exists(main, &format!("refs/remotes/{upstream}")) =>
+                {
+                    // The upstream names the remote and the branch there, which can
+                    // differ from the local one.
+                    let (remote, remote_branch) = upstream
+                        .split_once('/')
+                        .unwrap_or(("origin", upstream.as_str()));
+                    ui::note(format_args!(
+                        "deleted local branch {branch} (merged into {default}); {upstream} is \
+                         still on the remote: `git push {} --delete {}` removes it",
+                        shell::word(remote),
+                        shell::word(remote_branch)
+                    ));
+                }
                 (Some(default), _) => ui::note(format_args!(
                     "deleted local branch {branch} (merged into {default})"
                 )),

@@ -209,13 +209,15 @@ fn remove(workspace: &Workspace, name: &str, force: bool) -> Result<()> {
             let changes = git::change_count(&dir, git::Untracked::Include)?;
             if changes > 0 {
                 bail!(
-                    "repos/{name} has {changes} uncommitted change(s); commit them or pass --force"
+                    "repos/{name} has {}; commit them or pass --force",
+                    ui::count(changes, "uncommitted change", "uncommitted changes")
                 );
             }
             let unpushed = git::unpushed_branch_commits(&dir)?;
             if unpushed > 0 {
                 bail!(
-                    "repos/{name} has {unpushed} commit(s) not on any remote; push them or pass --force"
+                    "repos/{name} has {} not on any remote; push them or pass --force",
+                    ui::count(unpushed, "commit", "commits")
                 );
             }
         }

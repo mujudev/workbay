@@ -468,9 +468,10 @@ fn suggest_split(workspace: &Workspace, template: &Template, splitting: bool) {
     let count = decision_log::parse(&text).len();
     if count > 0 {
         ui::note(format_args!(
-            "{} has {count} decision(s); `wb upgrade --split-decisions` moves each into its \
+            "{} has {}; `wb upgrade --split-decisions` moves each into its \
              own file in {}/",
             decision_log::LOG,
+            ui::count(count, "decision", "decisions"),
             doc_type.dir
         ));
     }

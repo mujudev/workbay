@@ -12,6 +12,21 @@ use crate::cli::ShellKind;
 
 const CD_FILE_VAR: &str = "WORKBAY_CD_FILE";
 
+/// The line that turns on shell integration, and the file it goes in, for the shell in
+/// `$SHELL` (zsh when it can't tell).
+pub fn setup_line() -> String {
+    let shell = env::var("SHELL").unwrap_or_default();
+    let name = Path::new(&shell)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match name.as_str() {
+        "fish" => "`wb shell-init fish | source` to ~/.config/fish/config.fish".to_owned(),
+        "bash" => "`eval \"$(wb shell-init bash)\"` to ~/.bashrc".to_owned(),
+        _ => "`eval \"$(wb shell-init zsh)\"` to ~/.zshrc".to_owned(),
+    }
+}
+
 /// `word` as one shell word: as is when it's plain, single-quoted otherwise. For the
 /// commands wb suggests, which can hold workspace content (file names), which is
 /// untrusted.

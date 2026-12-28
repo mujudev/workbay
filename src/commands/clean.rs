@@ -81,7 +81,10 @@ pub fn run(args: &CleanArgs) -> Result<()> {
         }
     }
     if !removed.is_empty() {
-        ui::note(format_args!("removed {} worktree(s)", removed.len()));
+        ui::note(format_args!(
+            "removed {}",
+            ui::count(removed.len(), "worktree", "worktrees")
+        ));
         hooks::run(
             "post_clean",
             &config.hooks.post_clean,

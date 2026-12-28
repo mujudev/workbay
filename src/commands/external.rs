@@ -19,7 +19,15 @@ pub fn run(args: &[OsString]) -> Result<ExitCode> {
     let name = name.to_string_lossy();
     let program = format!("{PREFIX}{name}");
     let Some(path) = find_on_path(&program) else {
-        bail!("unknown command '{name}' (and no `{program}` on your PATH); see `wb --help`");
+        match suggestion(&name) {
+            Some(suggested) => bail!(
+                "unknown command '{name}' (and no `{program}` on your PATH); did you mean \
+                 {suggested}? See `wb --help`"
+            ),
+            None => {
+                bail!("unknown command '{name}' (and no `{program}` on your PATH); see `wb --help`")
+            }
+        }
     };
     let mut cmd = Command::new(&path);
     cmd.args(rest)
@@ -35,6 +43,46 @@ pub fn run(args: &[OsString]) -> Result<ExitCode> {
         .and_then(|code| u8::try_from(code).ok())
         .unwrap_or(1);
     Ok(ExitCode::from(code))
+}
+
+/// What a mistyped command probably meant: a command a typo or two away (`statsu`), or
+/// a subcommand typed on its own (`add`, which is `wb repo add` or `wb worktree add`).
+fn suggestion(name: &str) -> Option<String> {
+    use clap::CommandFactory as _;
+
+    let cli = crate::cli::Cli::command();
+    let names = |command: &clap::Command| -> Vec<String> {
+        std::iter::once(command.get_name().to_owned())
+            .chain(command.get_all_aliases().map(str::to_owned))
+            .collect()
+    };
+    // A subcommand typed on its own first: `add` is far more likely `wb repo add` than a
+    // typo of `wb cd`.
+    let nested: Vec<String> = cli
+        .get_subcommands()
+        .flat_map(|group| {
+            group
+                .get_subcommands()
+                .filter(|sub| names(sub).iter().any(|known| known == name))
+                .map(move |_| format!("`wb {} {name}`", group.get_name()))
+        })
+        .collect();
+    if !nested.is_empty() {
+        return Some(nested.join(" or "));
+    }
+    // Short names need a closer match, or everything suggests something.
+    let limit = if name.chars().count() <= 4 { 1 } else { 2 };
+    cli.get_subcommands()
+        .filter(|command| !command.is_hide_set())
+        .filter_map(|command| {
+            let distance = names(command)
+                .iter()
+                .map(|known| crate::ui::distance(name, known))
+                .min()?;
+            (distance <= limit).then(|| (distance, command.get_name().to_owned()))
+        })
+        .min()
+        .map(|(_, command)| format!("`wb {command}`"))
 }
 
 pub fn find_on_path(program: &str) -> Option<PathBuf> {

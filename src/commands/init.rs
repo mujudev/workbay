@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cli::InitArgs;
 use crate::commands::{backup, skill, vars};
-use crate::config::Config;
+use crate::config::{Config, PrefixSource};
 use crate::state::State;
 use crate::template::Template;
 use crate::workspace::Workspace;
@@ -29,6 +29,10 @@ pub fn run(args: &InitArgs) -> Result<()> {
     vars::apply_overrides(&mut template_vars, &args.vars)?;
     vars::validate_builtin(&template_vars)?;
     let rendered = template.render(&layers, &template_vars)?;
+    // No prefix from anywhere (as opposed to one set to "" on purpose).
+    let prefixless = config
+        .branch_prefix_for(None)
+        .is_ok_and(|prefix| prefix.source == PrefixSource::None);
 
     fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;
     let mut written: Vec<String> = Vec::new();
@@ -74,8 +78,8 @@ pub fn run(args: &InitArgs) -> Result<()> {
     ));
     if !kept.is_empty() {
         ui::note(format_args!(
-            "kept {} existing file(s) as they were: {}",
-            kept.len(),
+            "kept {} as they were: {}",
+            ui::count(kept.len(), "existing file", "existing files"),
             kept.join(", ")
         ));
     }
@@ -102,21 +106,57 @@ pub fn run(args: &InitArgs) -> Result<()> {
 
     println!("{}", root.display());
     let moved = args.name.is_some() && shell::request_cd(&root)?;
-    ui::note("next steps:");
-    if args.name.is_some() && !moved {
-        ui::note(format_args!("  cd {name}"));
-    }
-    ui::note("  wb repo add <url> --why \"...\"    clone the repos you need");
-    ui::note("  wb worktree new <repo> <topic>   start a task in its own worktree");
-    if skill::installed().is_empty() {
-        ui::note("  wb skill install                 teach your coding agents to use wb");
-    }
-    if !github::is_available() || !github::is_authenticated() {
-        ui::note(
-            "  wb doctor                        check your setup (gh isn't installed or logged in)",
-        );
-    }
+    next_steps(&name, args.name.is_some() && !moved, prefixless);
     Ok(())
+}
+
+/// What to do after `wb init`, fitted to this machine: no prefix, no gh, no skill yet.
+fn next_steps(name: &str, cd: bool, prefixless: bool) {
+    let mut steps: Vec<(String, String)> = Vec::new();
+    if cd {
+        steps.push((format!("cd {name}"), String::new()));
+    }
+    steps.push((
+        "wb repo add <url> --why \"...\"".to_owned(),
+        "clone the repos you need".to_owned(),
+    ));
+    steps.push((
+        "wb plan new \"<title>\"".to_owned(),
+        "start a task with its plan; it prints the worktree command".to_owned(),
+    ));
+    if skill::installed().is_empty() {
+        steps.push((
+            "wb skill install".to_owned(),
+            "teach your coding agents to use wb".to_owned(),
+        ));
+    }
+    if prefixless {
+        steps.push((
+            "wb config edit".to_owned(),
+            "set `branch_prefix`, so your branches are <you>/<topic>".to_owned(),
+        ));
+    }
+    if !github::is_available() {
+        steps.push((
+            "wb doctor".to_owned(),
+            "gh isn't installed: PR status and `wb backup` need it".to_owned(),
+        ));
+    } else if !github::is_authenticated() {
+        steps.push((
+            "gh auth login".to_owned(),
+            "gh isn't logged in: PR status and `wb backup` need it".to_owned(),
+        ));
+    }
+    ui::note("next steps:");
+    let width = steps
+        .iter()
+        .map(|(command, _)| command.len())
+        .max()
+        .unwrap_or(0);
+    for (command, why) in steps {
+        let line = format!("  {command:<width$}   {why}");
+        anstream::eprintln!("{}", line.trim_end());
+    }
 }
 
 /// The new workspace's root directory and name: `./NAME`, or the current directory.

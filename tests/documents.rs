@@ -475,7 +475,7 @@ fn upgrade_splits_the_decision_log_into_files() {
         .arg("upgrade")
         .assert()
         .success()
-        .stderr(contains("has 2 decision(s)").and(contains("--split-decisions")));
+        .stderr(contains("has 2 decisions").and(contains("--split-decisions")));
 
     env.wb(&root)
         .args(["upgrade", "--split-decisions", "--dry-run"])
@@ -627,7 +627,7 @@ fn doctor_checks_typed_documents() {
     let env = Env::new();
     let root = env.workspace("demo");
     let report = doctor(&env, &root, &[], true);
-    assert!(report.contains("0 typed document(s)"), "{report}");
+    assert!(report.contains("0 typed documents"), "{report}");
 
     new_doc(&env, &root, &["decision", "Use Postgres"]);
     new_doc(&env, &root, &["runbook", "Rotate keys"]);
@@ -959,4 +959,40 @@ fn git_apply_never_replaces_a_workspaces_own_copy() {
         .output()
         .unwrap();
     assert_eq!(read(&root.join("AGENTS.md")), ours);
+}
+
+#[test]
+fn doctor_marks_gaps_that_would_fail_strict() {
+    let env = Env::new();
+    let root = workspace_from(
+        &env,
+        "extends = \"default\"\n[types.decision]\nstrict = true\n",
+        &[],
+    );
+    fs::write(root.join("notes/decisions/0001-loose.md"), "# Loose\n").unwrap();
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("no frontmatter") && report.contains("(fails `wb doctor --strict`)"),
+        "{report}"
+    );
+}
+
+#[test]
+fn plan_show_marks_worktrees_that_arent_here() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let plan = PathBuf::from(env.stdout(&root, &["plan", "new", "Fix login"]).trim());
+    let text = read(&plan)
+        .replace("repo: <repo>", "repo: app")
+        .replace("branch: <branch>", "branch: sam/fix")
+        .replace(
+            "worktree: worktrees/<repo>/<topic>",
+            "worktree: worktrees/app/fix",
+        );
+    fs::write(&plan, text).unwrap();
+    env.wb(&root)
+        .args(["plan", "show", "fix-login"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/app/fix (not here)"));
 }

@@ -33,7 +33,11 @@ pub struct Row {
     /// (after a merge, often), or never fetched.
     pub upstream_gone: bool,
     pub pull_request: Option<String>,
+    /// The claiming plan as "file (status)", for the table.
     pub plan: Option<String>,
+    /// The claiming plan's file name and status, for scripts.
+    pub plan_file: Option<String>,
+    pub plan_status: Option<String>,
 }
 
 impl Row {
@@ -69,6 +73,7 @@ pub fn run(args: &StatusArgs) -> Result<()> {
         ui::note("no repos cloned yet (try `wb repo add <url>` or `wb sync`)");
     } else {
         anstream::print!("{}", table(&rows));
+        explain_pull_requests(&rows, args.offline);
     }
     Ok(())
 }
@@ -188,6 +193,26 @@ fn plan_table(views: &[PlanView<'_>]) -> String {
     )
 }
 
+/// Why the PR column says what it does, when it isn't the usual: `?` (the lookup failed)
+/// or `-` everywhere because nothing was looked up.
+fn explain_pull_requests(rows: &[Row], offline: bool) {
+    let worktrees = rows.iter().filter(|row| !row.main_clone && !row.missing);
+    if offline || worktrees.clone().next().is_none() {
+        return;
+    }
+    if !github::is_available() {
+        ui::note("PRs weren't looked up: gh isn't installed (https://cli.github.com)");
+    } else if worktrees
+        .clone()
+        .any(|row| row.pull_request.as_deref() == Some("?"))
+    {
+        ui::note(
+            "PR `?`: the lookup failed; is gh logged in (`gh auth status`)? `--offline` skips \
+             the lookups",
+        );
+    }
+}
+
 /// Status rows for every clone and worktree, repos sorted by name, main clone first.
 pub fn collect(workspace: &Workspace, network: Network) -> Result<Vec<Row>> {
     let network = if network == Network::Online && !github::is_available() {
@@ -227,11 +252,14 @@ fn row(
 ) -> Row {
     let path = workspace.relative(&worktree.path);
     let branch = worktree.branch.clone();
-    let plan = if main_clone {
+    let claimant = if main_clone {
         None
     } else {
-        plans::owner(plans, repo, &path, branch.as_deref())
+        plans::claiming_plan(plans, repo, &path, branch.as_deref())
     };
+    let plan = claimant.map(|plan| format!("{} ({})", plan.file_name, plan.status()));
+    let plan_file = claimant.map(|plan| plan.file_name.clone());
+    let plan_status = claimant.map(|plan| plan.status().to_owned());
     let mut row = Row {
         repo: repo.to_owned(),
         branch,
@@ -245,6 +273,8 @@ fn row(
         upstream_gone: false,
         pull_request: None,
         plan,
+        plan_file,
+        plan_status,
     };
     if row.missing {
         return row;

@@ -1156,6 +1156,8 @@ mod tests {
                 "wb wt rm app fix",
                 "wb repo add https://x/reports.git --why \"for reports\"",
                 "wb plan note fix \"rebased; next: run the backup script\"",
+                "wb plan note fix \"Fix X-Content-Type header\"",
+                "wb plan new \"Re-Check auth\"",
             ] {
                 assert!(
                     !ask.iter().any(|rule| rule_matches(rule, command)),

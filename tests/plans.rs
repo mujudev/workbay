@@ -238,7 +238,7 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
         .assert()
         .success()
         .stderr(contains(
-            "worktrees/app/fix-login: 1 commit(s) newer than the last progress log entry",
+            "worktrees/app/fix-login: 1 commit newer than the last progress log entry",
         ));
     env.wb(&root)
         .args(["plan", "done", "spike", "--abandoned"])
@@ -266,7 +266,7 @@ fn clean_removes_finished_worktrees_and_keeps_work() {
         .stderr(
             contains("kept worktrees/app/spike")
                 .and(contains("not on any remote"))
-                .and(contains("removed 2 worktree(s)")),
+                .and(contains("removed 2 worktrees")),
         );
     assert!(!done.exists() && !merged.exists());
     assert!(unpushed.exists() && fresh.exists());

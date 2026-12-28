@@ -103,7 +103,7 @@ fn init_adopts_the_current_directory_and_keeps_existing_files() {
         .arg("init")
         .assert()
         .success()
-        .stderr(contains("kept 1 existing file(s)"));
+        .stderr(contains("kept 1 existing file"));
     assert_eq!(read(&root.join("README.md")), "my readme\n");
     assert!(root.join("AGENTS.md").exists());
     assert!(read(&root.join("workbay.toml")).contains("name = \"existing\""));
@@ -580,7 +580,7 @@ fn doctor_checks_tools_config_and_the_workspace() {
                 ))
                 .and(contains("Workspace demo"))
                 .and(contains("template baseline is current"))
-                .and(contains("1 repo(s) cloned")),
+                .and(contains("1 repo cloned")),
         );
 
     // Problems in the workspace are warnings, with what to do about them.
@@ -623,4 +623,44 @@ fn doctor_warns_when_agents_md_lacks_the_procedures_claude_commands_follow() {
             "/wrap follows the \"Wrapping up\" section of AGENTS.md",
         )),
     );
+}
+
+#[test]
+fn init_lists_next_steps_that_fit_this_machine() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(
+            contains("wb plan new \"<title>\"")
+                .and(contains("wb config edit"))
+                .and(contains("wb config init").not())
+                .and(contains("set `branch_prefix`"))
+                .and(contains("gh isn't installed"))
+                .and(contains("wb:   wb repo add").not()),
+        );
+}
+
+#[test]
+fn doctor_gives_the_shell_line_for_your_shell() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .arg("doctor")
+        .env("SHELL", "/bin/bash")
+        .assert()
+        .stdout(contains("`eval \"$(wb shell-init bash)\"` to ~/.bashrc"));
+}
+
+#[test]
+fn init_doesnt_nag_about_a_prefix_chosen_to_be_empty() {
+    let env = Env::new();
+    env.write_config("branch_prefix = \"\"\n");
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("set `branch_prefix`").not());
 }

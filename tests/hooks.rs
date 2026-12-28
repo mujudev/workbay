@@ -54,7 +54,7 @@ fn hook_input(event: &str, cwd: &Path, stop_hook_active: bool) -> String {
     .to_string()
 }
 
-const UNLOGGED: &str = "worktrees/app/unlogged: 1 commit(s) newer than the last progress log entry";
+const UNLOGGED: &str = "worktrees/app/unlogged: 1 commit newer than the last progress log entry";
 
 #[test]
 fn the_stop_hook_reminds_once_per_new_unlogged_commit() {
@@ -79,9 +79,10 @@ fn the_stop_hook_reminds_once_per_new_unlogged_commit() {
     commit(&env, &worktree, "b.txt");
     // Claude is already continuing because of a stop hook: never block twice in a row.
     stop(true).assert().success().stderr("");
-    stop(false).assert().code(2).stderr(contains(
-        "2 commit(s) newer than the last progress log entry",
-    ));
+    stop(false)
+        .assert()
+        .code(2)
+        .stderr(contains("2 commits newer than the last progress log entry"));
 }
 
 #[test]
@@ -211,13 +212,13 @@ fn commits_after_todays_log_entry_count_as_unlogged() {
     // A commit after the note, on the same day, isn't logged yet.
     commit(&env, &worktree, "second.txt");
     stop().assert().code(2).stderr(contains(
-        "worktrees/app/today: 1 commit(s) newer than the last progress log entry",
+        "worktrees/app/today: 1 commit newer than the last progress log entry",
     ));
     env.wb(&root)
         .args(["plan", "check", "today"])
         .assert()
         .code(1)
-        .stdout(contains("worktrees/app/today: 1 commit(s)"));
+        .stdout(contains("worktrees/app/today: 1 commit"));
     env.wb(&root)
         .args(["plan", "note", "today", "Did the second part"])
         .assert()
@@ -225,7 +226,7 @@ fn commits_after_todays_log_entry_count_as_unlogged() {
     env.wb(&root)
         .args(["plan", "check", "today"])
         .assert()
-        .stdout(contains("commit(s) newer").not());
+        .stdout(contains("commit newer").not());
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn the_stop_hook_remembers_reminders_for_worktrees_outside_worktrees() {
     stop()
         .assert()
         .code(2)
-        .stderr(contains("elsewhere: 1 commit(s) newer"));
+        .stderr(contains("elsewhere: 1 commit newer"));
     stop().assert().success().stderr("");
 }
 

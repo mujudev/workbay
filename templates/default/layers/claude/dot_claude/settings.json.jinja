@@ -172,11 +172,12 @@
       "Bash(git push -u origin * *)",
       "Bash(wb backup*)",
       "Bash(wb repo r*)",
-      "Bash(wb *-C*)",
+      "Bash(wb -C*)",
+      "Bash(wb * -C*)",
 {% if "claude-sandbox" in layers %}
       "Bash(dangerouslyDisableSandbox:true)",
 {% endif %}
-      "Bash(wb *--force*)"
+      "Bash(wb * --force*)"
     ]
   },
 {% if "claude-sandbox" in layers %}

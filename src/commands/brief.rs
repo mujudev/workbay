@@ -17,7 +17,7 @@ use crate::config::{Config, PlansConfig};
 use crate::plan_state::State;
 use crate::plans::Plan;
 use crate::workspace::Workspace;
-use crate::{doc_checks, git, plan_state, plans, state, workspace};
+use crate::{doc_checks, git, plan_state, plans, state, ui, workspace};
 
 /// How many progress log entries a worktree brief shows.
 const LOG_ENTRIES: usize = 3;
@@ -126,7 +126,8 @@ fn workspace_brief(
         && changes > 0
     {
         attention.push(format!(
-            "{changes} uncommitted workspace file(s); they may belong to another agent, so don't commit them blindly."
+            "{} in the workspace; they may belong to another agent, so don't commit them blindly.",
+            ui::count(changes, "uncommitted file", "uncommitted files")
         ));
     }
     for plan in plans {
@@ -198,7 +199,8 @@ fn worktree_brief(
     if others > 0 {
         let _ = writeln!(
             out,
-            "\n{others} other open plan(s): `wb brief` at the workspace root lists them."
+            "\n{}: `wb brief` at the workspace root lists them.",
+            ui::count(others, "other open plan", "other open plans")
         );
     }
     attention.extend_from_slice(drift);

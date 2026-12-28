@@ -116,7 +116,7 @@ fn removing_worktrees_and_repos_refuses_to_lose_work() {
         .args(["worktree", "rm", "app", "fix-login"])
         .assert()
         .failure()
-        .stderr(contains("1 uncommitted change(s)"));
+        .stderr(contains("1 uncommitted change"));
     fs::remove_file(worktree.join("scratch.txt")).unwrap();
     fs::write(worktree.join("README.md"), "changed\n").unwrap();
     env.git(&worktree, &["commit", "-qam", "local work"]);
@@ -138,7 +138,7 @@ fn removing_worktrees_and_repos_refuses_to_lose_work() {
         .args(["repo", "rm", "app"])
         .assert()
         .failure()
-        .stderr(contains("uncommitted change(s)"));
+        .stderr(contains("uncommitted change"));
     fs::remove_file(root.join("repos/app/.env.example")).unwrap();
     env.wb(&root)
         .args(["repo", "rm", "app"])
@@ -1168,4 +1168,134 @@ fn a_reused_path_doesnt_inherit_push_approval() {
         !settings.contains("Bash(git push origin tester/fix-login)"),
         "{settings}"
     );
+}
+
+#[test]
+fn unknown_commands_get_a_suggestion() {
+    let env = Env::new();
+    for (typed, suggested) in [
+        ("add", "`wb repo add`"),
+        ("statsu", "`wb status`"),
+        ("note", "`wb plan note`"),
+    ] {
+        env.wb(&env.path())
+            .arg(typed)
+            .assert()
+            .failure()
+            .stderr(contains(format!("did you mean {suggested}")));
+    }
+    env.wb(&env.path())
+        .arg("zzzzzz")
+        .assert()
+        .failure()
+        .stderr(contains("did you mean").not());
+}
+
+#[test]
+fn status_explains_its_pr_column_and_splits_the_plan_in_json() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // No gh at all (the test default): nothing was looked up, and it says why.
+    env.wb(&root)
+        .arg("status")
+        .assert()
+        .success()
+        .stderr(contains("PRs weren't looked up: gh isn't installed"));
+    env.stdout(&root, &["plan", "new", "Fix login"]);
+    let plan = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("fix-login.md"))
+        .unwrap();
+    fs::write(
+        &plan,
+        read(&plan)
+            .replace("repo: <repo>", "repo: app")
+            .replace("branch: <branch>", "branch: tester/fix-login"),
+    )
+    .unwrap();
+    let rows = env.json(&root, &["status", "--offline", "--json"]);
+    let worktree = &rows["worktrees"][1];
+    assert!(
+        worktree["plan_file"]
+            .as_str()
+            .unwrap()
+            .ends_with("fix-login.md"),
+        "{rows}"
+    );
+    assert_eq!(worktree["plan_status"], "draft", "{rows}");
+}
+
+#[test]
+fn worktree_messages_say_what_happened() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "feature/x"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "the existing branch feature/x (tracking origin/feature/x)",
+        ));
+    // Merged, with the branch still on the remote: say how to delete it there.
+    let merged = root.join("worktrees/app/fix-login");
+    fs::write(merged.join("m.txt"), "m\n").unwrap();
+    env.git(&merged, &["add", "m.txt"]);
+    env.git(&merged, &["commit", "-qm", "m"]);
+    env.git(&merged, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(&merged, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(&root.join("repos/app"), &["fetch", "-q"]);
+    env.wb(&root)
+        .args(["worktree", "rm", "app", "fix-login"])
+        .assert()
+        .success()
+        .stderr(contains("`git push origin --delete tester/fix-login`"));
+}
+
+#[test]
+fn a_done_plan_on_a_reused_path_doesnt_claim_the_new_worktree() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.stdout(&root, &["plan", "new", "Old work"]);
+    let plan = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("old-work.md"))
+        .unwrap();
+    fs::write(
+        &plan,
+        read(&plan)
+            .replace("status: draft", "status: done")
+            .replace("repo: <repo>", "repo: app")
+            .replace("branch: <branch>", "branch: tester/again")
+            .replace(
+                "worktree: worktrees/<repo>/<topic>",
+                "worktree: worktrees/app/again",
+            ),
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "again"])
+        .assert()
+        .success()
+        .stderr(contains("record this in your plan").and(contains("already records it").not()));
+}
+
+#[test]
+fn recreate_counts_a_worktree_whose_setup_failed() {
+    let env = Env::new();
+    let (_, remote) = shared_workspace(&env);
+    let clone = teammate_clone(&env, &remote, "teammate");
+    env.write_config(&format!(
+        "[worktree]\ninstall = \"always\"\ninstall_commands = [{{ lockfile = \"README.md\", run = \"false\" }}]\n[hooks]\npost_worktree = [\"touch {}\"]\n",
+        env.path().join("hook-ran").display()
+    ));
+    env.wb(&clone)
+        .args(["worktree", "new", "--plan", "shared-work"])
+        .assert()
+        .success()
+        .stderr(
+            contains("recreated worktrees/app/shared").and(contains("nothing recreated").not()),
+        );
+    assert!(env.path().join("hook-ran").exists());
 }

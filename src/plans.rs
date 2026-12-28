@@ -250,7 +250,7 @@ fn closest(plans: &[Plan], query: &str) -> Option<String> {
         .map(|plan| {
             let stem = plan.file_name.trim_end_matches(".md");
             let slug = slug_after_date(stem);
-            (distance(query, slug), slug.to_owned())
+            (crate::ui::distance(query, slug), slug.to_owned())
         })
         .filter(|(distance, slug)| *distance <= (slug.len() / 4).max(2))
         .min()
@@ -270,26 +270,6 @@ pub fn names(plan: &Plan, query: &str) -> bool {
     let stem = plan.file_name.trim_end_matches(".md");
     let query = query.trim().trim_end_matches(".md");
     stem == query || slug_after_date(stem) == query
-}
-
-/// Levenshtein distance between `a` and `b`.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut previous = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let current = row[j + 1];
-            row[j + 1] = if ca == *cb {
-                previous
-            } else {
-                1 + previous.min(row[j]).min(row[j + 1])
-            };
-            previous = current;
-        }
-    }
-    row[b.len()]
 }
 
 /// Today's date as YYYY-MM-DD, in local time.

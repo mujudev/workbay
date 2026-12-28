@@ -21,9 +21,10 @@ pub fn cd(args: &CdArgs) -> Result<()> {
     let target = resolve(&workspace, args.target.as_deref().unwrap_or_default())?;
     println!("{}", target.display());
     if !shell::request_cd(&target)? && io::stdout().is_terminal() {
-        ui::note(
-            "to let wb change directory for you, add `eval \"$(wb shell-init zsh)\"` (or bash/fish) to your shell's rc file",
-        );
+        ui::note(format_args!(
+            "to let wb change directory for you, add {}",
+            shell::setup_line()
+        ));
     }
     Ok(())
 }

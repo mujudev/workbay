@@ -70,7 +70,7 @@ pub fn run(args: &SyncArgs) -> Result<()> {
         }
     }
     if failed > 0 {
-        bail!("{failed} repo(s) failed to sync");
+        bail!("{} failed to sync", ui::count(failed, "repo", "repos"));
     }
     Ok(())
 }

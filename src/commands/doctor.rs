@@ -92,7 +92,10 @@ fn tools(report: &mut Report) {
     } else {
         report.check(
             Check::Warn,
-            "shell integration isn't active: add `eval \"$(wb shell-init zsh)\"` (or bash/fish) to your shell's rc file so wb can change directory",
+            format_args!(
+                "shell integration isn't active: add {} so wb can change directory",
+                shell::setup_line()
+            ),
         );
     }
     agent_skill(report);
@@ -250,7 +253,10 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
     if missing.is_empty() {
         report.check(
             Check::Ok,
-            format_args!("{} repo(s) cloned", workspace.manifest.repos.len()),
+            format_args!(
+                "{} cloned",
+                ui::count(workspace.manifest.repos.len(), "repo", "repos")
+            ),
         );
     } else {
         report.check(
@@ -337,16 +343,23 @@ fn documents(report: &mut Report, workspace: &Workspace, strict: bool) {
     if findings.is_empty() {
         report.check(
             Check::Ok,
-            format_args!("{documents} typed document(s); documents, links, and files look fine"),
+            format_args!(
+                "{}; documents, links, and files look fine",
+                ui::count(documents, "typed document", "typed documents")
+            ),
         );
     }
     for finding in findings {
-        let outcome = if strict && finding.strict {
-            Check::Fail
+        if strict && finding.strict {
+            report.check(Check::Fail, finding);
+        } else if finding.strict {
+            report.check(
+                Check::Warn,
+                format_args!("{finding} (fails `wb doctor --strict`)"),
+            );
         } else {
-            Check::Warn
-        };
-        report.check(outcome, finding);
+            report.check(Check::Warn, finding);
+        }
     }
 }
 
