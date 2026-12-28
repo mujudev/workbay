@@ -150,6 +150,11 @@ Examples:
   wb doctor            check everything; fails only when workbay can't work
   wb doctor --strict   also fail on gaps in strict document types, for CI or a pre-commit hook";
 
+const CONFIG_SET_EXAMPLES: &str = "\
+Examples:
+  wb config set branch_prefix alice   new branches are alice/<topic>
+  wb config set template acme         new workspaces use your template acme";
+
 const HELP_EXAMPLES: &str = "\
 Examples:
   wb help worktree new   the same as `wb worktree new --help`
@@ -193,8 +198,9 @@ pub enum Command {
     /// Bring the workspace up to date with its template, keeping your edits.
     ///
     /// Files the template owns (like CLAUDE.md) are overwritten, and .claude/settings.json
-    /// is merged. Template changes to files the workspace owns (like AGENTS.md) aren't
-    /// applied: they go to .workbay/upgrade.diff for you or an agent to fold in. The
+    /// is merged. Template changes to files the workspace owns (like AGENTS.md) are applied
+    /// only when the workspace never edited the file; otherwise they go to
+    /// .workbay/upgrade.diff for you or an agent to fold in. The
     /// template's worktree files are updated in every worktree under worktrees/, keeping
     /// changes made there.
     #[command(after_help = UPGRADE_EXAMPLES)]
@@ -649,6 +655,14 @@ pub enum ConfigCommand {
     Show,
     /// Open the config file in $VISUAL or $EDITOR, creating it first if needed.
     Edit,
+    /// Set one setting in the config file (`branch_prefix` or `template`), keeping the rest.
+    #[command(after_help = CONFIG_SET_EXAMPLES)]
+    Set {
+        /// The setting.
+        key: String,
+        /// Its new value ("" for none).
+        value: String,
+    },
     /// Write a commented starter config file.
     Init {
         /// Overwrite an existing file.

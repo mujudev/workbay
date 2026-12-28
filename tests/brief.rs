@@ -220,3 +220,27 @@ fn a_shared_author_name_doesnt_claim_ownership_for_every_session() {
         "{brief}"
     );
 }
+
+#[test]
+fn brief_says_how_to_start_and_flags_template_text_at_the_root() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let brief = env.stdout(&root, &["brief"]);
+    assert!(brief.contains("start one with `wb plan new"), "{brief}");
+    env.wb(&root)
+        .args(["plan", "new", "Fix login"])
+        .assert()
+        .success()
+        .stderr(contains("wb plan set fix-login owner="));
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let brief = env.stdout(&root, &["brief"]);
+    assert!(brief.contains("still has the template's text"), "{brief}");
+    assert!(
+        brief.contains("edit those sections in notes/plans/"),
+        "{brief}"
+    );
+    assert!(!brief.contains("`wb plan step` and"), "{brief}");
+}

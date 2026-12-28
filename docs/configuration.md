@@ -16,7 +16,7 @@ An unknown key is an error, so a typo doesn't silently do nothing. `wb doctor` r
 Every setting, with its default:
 
 ```toml
-template = "default"        # template for `wb init` when --template isn't given
+template = "default"        # template for `wb init` when --template isn't given (`wb config set template <name>`)
 # layers = ["claude"]       # layers for new workspaces; unset means the template's defaults
 # branch_prefix = "you"     # unset means your GitHub login; "" means no prefix
 
@@ -58,7 +58,7 @@ visibility = "private"      # private | internal | public
 3. your GitHub login, if `gh` is installed and logged in,
 4. the prefix recorded in the workspace when it was created, if none of the above is set.
 
-The prefix is yours, not the workspace's: in a workspace someone else created, your branches still get your prefix. `wb doctor` shows the prefix new branches get, and where it comes from. Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`. Changing it never renames existing branches.
+The prefix is yours, not the workspace's: in a workspace someone else created, your branches still get your prefix (`wb config set branch_prefix <you>` sets it). Without one, they fall back to the workspace's recorded prefix, and `wb worktree new` and `wb doctor` warn about it. `wb doctor` shows the prefix new branches get, and where it comes from. Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`. Changing it never renames existing branches.
 
 Workspace files shared through git (`AGENTS.md`, `.claude/settings.json`) don't contain anyone's prefix. The files `wb worktree new` writes into a worktree are per machine, so the Claude Code layer's `.claude/settings.local.json` there pre-approves pushing your own `<prefix>/*` branches (if you have a prefix of your own: the recorded fallback is someone else's) and the branch `wb worktree new` created for the worktree, but not a shared branch or someone's pull request it checked out as is. A session started at the workspace root reads only the shared settings, so it asks before each push.
 

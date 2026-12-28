@@ -22,8 +22,11 @@ pub fn is_available() -> bool {
     process::succeeds(gh().arg("--version")).unwrap_or(false)
 }
 
+/// Whether gh says it's logged in. Asked once per run. It fails when any host's login is
+/// bad, so use it to explain a failure, not to predict one.
 pub fn is_authenticated() -> bool {
-    process::succeeds(gh().args(["auth", "status"])).unwrap_or(false)
+    static AUTHENTICATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AUTHENTICATED.get_or_init(|| process::succeeds(gh().args(["auth", "status"])).unwrap_or(false))
 }
 
 pub fn login() -> Result<String> {

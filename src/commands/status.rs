@@ -63,7 +63,16 @@ pub fn run(args: &StatusArgs) -> Result<()> {
     } else {
         Network::Online
     };
-    let rows = collect(&workspace, network)?;
+    let mut rows = collect(&workspace, network)?;
+    let gh_logged_out = !args.offline && github::is_available() && failed_for_login(&rows);
+    if gh_logged_out && !args.json {
+        // Every lookup failed because gh isn't logged in: as good as offline, said once.
+        for row in &mut rows {
+            if row.pull_request.as_deref() == Some("?") {
+                row.pull_request = None;
+            }
+        }
+    }
     if args.by_plan {
         return by_plan(&workspace, &rows, args.json);
     }
@@ -73,7 +82,7 @@ pub fn run(args: &StatusArgs) -> Result<()> {
         ui::note("no repos cloned yet (try `wb repo add <url>` or `wb sync`)");
     } else {
         anstream::print!("{}", table(&rows));
-        explain_pull_requests(&rows, args.offline);
+        explain_pull_requests(&rows, args.offline, gh_logged_out);
     }
     Ok(())
 }
@@ -96,6 +105,8 @@ struct PlanJson<'a> {
 struct ByPlanJson<'a> {
     plans: Vec<PlanJson<'a>>,
     unclaimed: &'a [&'a Row],
+    /// Main clones with changes to tracked files, as drift messages.
+    main_clone_edits: Vec<String>,
 }
 
 fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
@@ -121,6 +132,7 @@ fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
         return json::print(&ByPlanJson {
             plans,
             unclaimed: &unclaimed,
+            main_clone_edits: plan_state::main_clone_edits(workspace, rows),
         });
     }
     if views.is_empty() {
@@ -128,7 +140,8 @@ fn by_plan(workspace: &Workspace, rows: &[Row], as_json: bool) -> Result<()> {
     } else {
         anstream::print!("{}", plan_table(&views));
     }
-    let findings = plan_state::findings(&views, &[]);
+    let mut findings = plan_state::findings(&views, &[]);
+    findings.extend(plan_state::main_clone_edits(workspace, rows));
     if !findings.is_empty() {
         println!("\nDrift (plans that don't match git):");
         for finding in findings {
@@ -195,13 +208,23 @@ fn plan_table(views: &[PlanView<'_>]) -> String {
 
 /// Why the PR column says what it does, when it isn't the usual: `?` (the lookup failed)
 /// or `-` everywhere because nothing was looked up.
-fn explain_pull_requests(rows: &[Row], offline: bool) {
+/// Whether PR lookups failed because gh isn't logged in: some lookup failed, and gh says
+/// it isn't (asked only then, since a bad login on any host makes it say so).
+fn failed_for_login(rows: &[Row]) -> bool {
+    rows.iter()
+        .any(|row| row.pull_request.as_deref() == Some("?"))
+        && !github::is_authenticated()
+}
+
+fn explain_pull_requests(rows: &[Row], offline: bool, gh_logged_out: bool) {
     let worktrees = rows.iter().filter(|row| !row.main_clone && !row.missing);
     if offline || worktrees.clone().next().is_none() {
         return;
     }
     if !github::is_available() {
         ui::note("PRs weren't looked up: gh isn't installed (https://cli.github.com)");
+    } else if gh_logged_out {
+        ui::note("PRs weren't looked up: gh isn't logged in (`gh auth login`)");
     } else if worktrees
         .clone()
         .any(|row| row.pull_request.as_deref() == Some("?"))

@@ -74,9 +74,10 @@ $ wb upgrade --help
 Bring the workspace up to date with its template, keeping your edits.
 
 Files the template owns (like CLAUDE.md) are overwritten, and .claude/settings.json is merged.
-Template changes to files the workspace owns (like AGENTS.md) aren't applied: they go to
-.workbay/upgrade.diff for you or an agent to fold in. The template's worktree files are updated in
-every worktree under worktrees/, keeping changes made there.
+Template changes to files the workspace owns (like AGENTS.md) are applied only when the workspace
+never edited the file; otherwise they go to .workbay/upgrade.diff for you or an agent to fold in.
+The template's worktree files are updated in every worktree under worktrees/, keeping changes made
+there.
 
 Usage: wb upgrade [OPTIONS]
 
@@ -672,6 +673,7 @@ Commands:
   path  Print the config file's path
   show  Print the effective config (your file plus defaults)
   edit  Open the config file in $VISUAL or $EDITOR, creating it first if needed
+  set   Set one setting in the config file (`branch_prefix` or `template`), keeping the rest
   init  Write a commented starter config file
 
 Options:
@@ -704,6 +706,23 @@ Usage: wb config edit [OPTIONS]
 Options:
   -C <DIR>    Run as if wb was started in DIR
   -h, --help  Print help
+
+$ wb config set --help
+Set one setting in the config file (`branch_prefix` or `template`), keeping the rest
+
+Usage: wb config set [OPTIONS] <KEY> <VALUE>
+
+Arguments:
+  <KEY>    The setting
+  <VALUE>  Its new value ("" for none)
+
+Options:
+  -C <DIR>    Run as if wb was started in DIR
+  -h, --help  Print help
+
+Examples:
+  wb config set branch_prefix alice   new branches are alice/<topic>
+  wb config set template acme         new workspaces use your template acme
 
 $ wb config init --help
 Write a commented starter config file

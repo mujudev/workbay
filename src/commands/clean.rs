@@ -185,6 +185,16 @@ fn judge(
     if reasons.is_empty() {
         return None;
     }
+    // Merged, but its plan doesn't know yet: removing the worktree leaves the plan
+    // pointing at nothing.
+    if let Some(plan) = plan.filter(|plan| plan.is_open()) {
+        reasons.push(format!(
+            "plan {} is still {}: finish it with `wb plan done {}`",
+            plan.file_name.trim_end_matches(".md"),
+            plan.status(),
+            plans::command_name(plan)
+        ));
+    }
     Some(Candidate {
         repo: repo.to_owned(),
         main: main.to_path_buf(),

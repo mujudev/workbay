@@ -241,7 +241,7 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
         && let Ok(prefix) = config.branch_prefix_for(recorded.as_deref())
         && prefix.source == PrefixSource::Workspace
     {
-        report.check(Check::Ok, prefix.describe());
+        report.check(Check::Warn, prefix.describe());
     }
     let missing: Vec<&str> = workspace
         .manifest

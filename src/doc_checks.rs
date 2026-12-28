@@ -143,7 +143,7 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
                     if !sections.is_empty() {
                         findings.push(finding(
                             &path,
-                            placeholder_message(parsed.status(), &sections),
+                            placeholder_message(parsed.status(), &sections, &path),
                         ));
                     }
                 }
@@ -171,10 +171,9 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
 }
 
 /// The message for an active plan that still has the scaffold's text.
-pub fn placeholder_message(status: &str, sections: &[String]) -> String {
+pub fn placeholder_message(status: &str, sections: &[String], path: &str) -> String {
     format!(
-        "{status}, but still has the template's text in {}; fill them in (`wb plan step` and \
-         `wb plan set` cover steps and fields)",
+        "{status}, but still has the template's text in {}; edit those sections in {path}",
         sections.join(", ")
     )
 }

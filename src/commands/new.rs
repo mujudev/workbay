@@ -120,7 +120,8 @@ fn suggest_worktree(workspace: &Workspace, file_name: &str) {
         _ => "<repo>".to_owned(),
     };
     ui::note(format_args!(
-        "next: start it in a worktree with `wb worktree new {repo} <topic> --plan {slug}`"
+        "next: start it in a worktree with `wb worktree new {repo} <topic> --plan {slug}`, and \
+         claim it if you're driving it: `wb plan set {slug} owner=<your name>`"
     ));
 }
 

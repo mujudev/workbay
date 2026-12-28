@@ -433,8 +433,16 @@ fn branch_and_slug(
 fn branch_prefix(workspace: &Workspace, config: &Config) -> Result<String> {
     let prefix =
         config.branch_prefix_for(worktree_files::recorded_prefix(workspace)?.as_deref())?;
-    if prefix.source == PrefixSource::None {
-        config::warn_no_prefix();
+    match prefix.source {
+        PrefixSource::None => config::warn_no_prefix(),
+        // The fallback: the prefix of whoever created the workspace, maybe not yours.
+        PrefixSource::Workspace => ui::warn(format_args!(
+            "you have no branch prefix of your own, so new branches get the one this workspace \
+             recorded, '{}', which may be someone else's; set yours with \
+             `wb config set branch_prefix <you>`",
+            prefix.value
+        )),
+        _ => {}
     }
     Ok(prefix.value)
 }

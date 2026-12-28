@@ -587,8 +587,8 @@ fn the_suggested_plan_name_is_unambiguous() {
     let suggested = stderr
         .lines()
         .find_map(|line| line.split("--plan ").nth(1))
+        .and_then(|rest| rest.split('`').next())
         .unwrap()
-        .trim_end_matches('`')
         .to_owned();
     env.wb(&root)
         .args(["worktree", "new", "app", "fix-login", "--plan", &suggested])

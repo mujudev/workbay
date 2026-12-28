@@ -52,7 +52,12 @@ pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>
     }
     let owner = match &config.backup.owner {
         Some(owner) => owner.clone(),
-        None => github::login()?,
+        None => github::login().map_err(|err| {
+            err.context(
+                "creating a backup repo needs gh logged in (`gh auth login`); or add any git \
+                 remote yourself with `git remote add origin <url>` and run `wb backup` again",
+            )
+        })?,
     };
     let name = name.unwrap_or(workspace.name());
     vars::validate_name("repo", name)?;

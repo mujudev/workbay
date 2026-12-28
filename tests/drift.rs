@@ -425,3 +425,23 @@ fn worktree_new_activates_a_draft_that_already_lists_it() {
         .success();
     assert!(read(&plan).contains("status: active"), "{}", read(&plan));
 }
+
+#[test]
+fn status_by_plan_lists_main_clone_edits_and_grammar_fits_the_count() {
+    let env = Env::new();
+    let (root, _) = workspace_with_unlogged_commit(&env);
+    fs::write(
+        root.join("repos/app/README.md"),
+        "edited in the main clone\n",
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["status", "--by-plan", "--offline"])
+        .assert()
+        .success()
+        .stdout(
+            contains("repos/app: 1 change to tracked files")
+                .and(contains("1 commit newer"))
+                .and(contains("log it with")),
+        );
+}

@@ -884,7 +884,7 @@ fn the_branch_prefix_is_personal() {
         .arg("doctor")
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
-        .stdout(contains("branch prefix 'lead' (recorded in this workspace"));
+        .stdout(contains("warn  new branches here get 'lead/'"));
 }
 
 #[test]
@@ -1298,4 +1298,93 @@ fn recreate_counts_a_worktree_whose_setup_failed() {
             contains("recreated worktrees/app/shared").and(contains("nothing recreated").not()),
         );
     assert!(env.path().join("hook-ran").exists());
+}
+
+#[test]
+fn status_treats_gh_not_logged_in_as_offline() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    let gh = env.script(
+        "gh",
+        "case \"$1 $2\" in '--version '*) exit 0 ;; *) exit 1 ;; esac\n",
+    );
+    env.wb(&root)
+        .arg("status")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stdout(contains("?").not())
+        .stderr(contains("PRs weren't looked up: gh isn't logged in"));
+}
+
+#[test]
+fn clean_dry_run_mentions_a_plan_still_active() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.stdout(&root, &["plan", "new", "Fix login"]);
+    let plan = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("fix-login.md"))
+        .unwrap();
+    fs::write(
+        &plan,
+        read(&plan)
+            .replace("status: draft", "status: active")
+            .replace("repo: <repo>", "repo: app")
+            .replace("branch: <branch>", "branch: tester/fix-login"),
+    )
+    .unwrap();
+    let worktree = root.join("worktrees/app/fix-login");
+    fs::write(worktree.join("m.txt"), "m\n").unwrap();
+    env.git(&worktree, &["add", "m.txt"]);
+    env.git(&worktree, &["commit", "-qm", "m"]);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(&worktree, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(&root.join("repos/app"), &["fetch", "-q"]);
+    env.wb(&root)
+        .args(["clean", "--dry-run", "--offline"])
+        .assert()
+        .success()
+        .stderr(contains("still active").and(contains("wb plan done")));
+}
+
+#[test]
+fn backup_without_gh_mentions_adding_a_remote() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // gh is installed, but not logged in.
+    let gh = env.script(
+        "gh",
+        "case \"$1 $2\" in '--version '*) exit 0 ;; *) exit 1 ;; esac\n",
+    );
+    env.wb(&root)
+        .arg("backup")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .failure()
+        .stderr(contains("git remote add origin"));
+}
+
+#[test]
+fn status_keeps_looking_up_prs_when_gh_works_for_them() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // `gh auth status` fails (an expired login on another host, say), but lookups work.
+    let gh = env.script(
+        "gh",
+        "case \"$1 $2\" in\n\
+         '--version '*) exit 0 ;;\n\
+         'auth status') exit 1 ;;\n\
+         'api graphql') for arg in \"$@\"; do case \"$arg\" in b[0-9]*=*) echo \"${arg%%=*} #7 OPEN\" ;; esac; done ;;\n\
+         *) exit 1 ;;\n\
+         esac\n",
+    );
+    env.wb(&root)
+        .arg("status")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stdout(contains("#7"))
+        .stderr(contains("isn't logged in").not());
 }

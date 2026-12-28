@@ -635,9 +635,8 @@ fn init_lists_next_steps_that_fit_this_machine() {
         .success()
         .stderr(
             contains("wb plan new \"<title>\"")
-                .and(contains("wb config edit"))
+                .and(contains("wb config set branch_prefix <you>"))
                 .and(contains("wb config init").not())
-                .and(contains("set `branch_prefix`"))
                 .and(contains("gh isn't installed"))
                 .and(contains("wb:   wb repo add").not()),
         );
@@ -662,5 +661,80 @@ fn init_doesnt_nag_about_a_prefix_chosen_to_be_empty() {
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
         .success()
-        .stderr(contains("set `branch_prefix`").not());
+        .stderr(contains("wb config set branch_prefix").not());
+}
+
+#[test]
+fn config_set_changes_one_setting() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["config", "set", "branch_prefix", "alice"])
+        .assert()
+        .success();
+    env.wb(&env.path())
+        .args(["config", "show"])
+        .assert()
+        .success()
+        .stdout(contains("branch_prefix = \"alice\""));
+    let path = env.config_dir().join("config.toml");
+    let before = read(&path);
+    env.wb(&env.path())
+        .args(["config", "set", "branch_prefix", "../x"])
+        .assert()
+        .failure();
+    assert_eq!(read(&path), before);
+    env.wb(&env.path())
+        .args(["config", "set", "colour", "red"])
+        .assert()
+        .failure()
+        .stderr(contains("branch_prefix, template"));
+}
+
+#[test]
+fn a_borrowed_branch_prefix_is_a_warning() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env("WORKBAY_BRANCH_PREFIX", "sam")
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "task"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(
+            contains("warning")
+                .and(contains("'sam'"))
+                .and(contains("wb config set branch_prefix")),
+        );
+    env.wb(&root)
+        .arg("doctor")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .stdout(contains("warn  new branches here get 'sam/'"));
+}
+
+#[test]
+fn config_set_template_checks_the_template() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["config", "set", "template", "nope"])
+        .assert()
+        .failure()
+        .stderr(contains("no template named 'nope'"));
+    // Empty means the default again.
+    env.wb(&env.path())
+        .args(["config", "set", "template", ""])
+        .assert()
+        .success();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .assert()
+        .success();
 }

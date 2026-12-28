@@ -21,7 +21,7 @@ wb doctor
 
 `wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too, its documents included: typed documents without frontmatter or required fields, broken relative links, an `AGENTS.md` too long for agents to read every session, and files git can see that look like secrets, symlinks, or large binaries outside `assets/`. Those are warnings; `wb doctor --strict` fails on gaps in document types a template marks strict, for CI or a pre-commit hook.
 
-Branches you create get a prefix, `<prefix>/<topic>`. By default it's your GitHub login, read from `gh`. To use something else, run `wb config edit` and set `branch_prefix`. [configuration.md](configuration.md) covers that and every other setting.
+Branches you create get a prefix, `<prefix>/<topic>`. By default it's your GitHub login, read from `gh`. To use something else, run `wb config set branch_prefix <you>`. [configuration.md](configuration.md) covers that and every other setting.
 
 ## Start a workspace
 
@@ -238,7 +238,7 @@ wb brief                                # what's going on, and what's waiting on
 wb worktree new --plan fix-rounding     # recreate a plan's worktrees, on their branches
 ```
 
-Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. Your new branches get your own prefix, whoever created the workspace.
+Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. With a prefix of your own (`wb config set branch_prefix <you>`, or your gh login), your new branches get it, whoever created the workspace; without one, they fall back to the prefix the workspace recorded, and `wb` warns.
 
 Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
 

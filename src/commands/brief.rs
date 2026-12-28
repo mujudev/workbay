@@ -109,7 +109,7 @@ fn workspace_brief(
         any_open = true;
     }
     if !any_open {
-        out.push_str("- none\n");
+        out.push_str("- none: start one with `wb plan new \"<title>\"`\n");
     }
 
     out.push_str("\nRepos and worktrees:\n");
@@ -134,10 +134,29 @@ fn workspace_brief(
         if let Some(problem) = &plan.problem {
             attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
         }
+        attention.extend(placeholders(workspace, plan));
     }
     attention.extend_from_slice(drift);
     push_attention(&mut out, &attention);
     out
+}
+
+/// An active or blocked plan that still has the template's text in some sections.
+fn placeholders(workspace: &Workspace, plan: &Plan) -> Option<String> {
+    let relative = format!("{}/{}", plans::PLANS_DIR, plan.file_name);
+    if !matches!(plan.status(), "active" | "blocked")
+        || workspace::reject_symlinks(&workspace.root, Path::new(&relative)).is_err()
+    {
+        return None;
+    }
+    let text = fs::read_to_string(workspace.root.join(&relative)).ok()?;
+    let sections = plans::placeholder_sections(&text, &plans::template_text(&workspace.root));
+    (!sections.is_empty()).then(|| {
+        format!(
+            "{relative}: {}",
+            doc_checks::placeholder_message(plan.status(), &sections, &relative)
+        )
+    })
 }
 
 fn worktree_brief(
@@ -170,20 +189,7 @@ fn worktree_brief(
             if let Some(problem) = &plan.problem {
                 attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
             }
-            let relative = format!("{}/{}", plans::PLANS_DIR, plan.file_name);
-            if matches!(plan.status(), "active" | "blocked")
-                && workspace::reject_symlinks(&workspace.root, Path::new(&relative)).is_ok()
-                && let Ok(text) = fs::read_to_string(workspace.root.join(&relative))
-            {
-                let sections =
-                    plans::placeholder_sections(&text, &plans::template_text(&workspace.root));
-                if !sections.is_empty() {
-                    attention.push(format!(
-                        "{relative}: {}",
-                        doc_checks::placeholder_message(plan.status(), &sections)
-                    ));
-                }
-            }
+            attention.extend(placeholders(workspace, plan));
         }
         None => out.push_str(
             "No plan claims this worktree. Before working here, find its plan in `wb plan ls` \

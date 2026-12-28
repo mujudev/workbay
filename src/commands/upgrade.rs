@@ -82,6 +82,19 @@ struct Labels {
     to: String,
 }
 
+impl Labels {
+    /// "template default 0.3.1 -> default 0.4.0", or for a template that changed without
+    /// a new workbay version (your own), "template acme 0.3.1 (changed since the last
+    /// upgrade)".
+    fn change(&self) -> String {
+        if self.from == self.to {
+            format!("template {} (changed since the last upgrade)", self.to)
+        } else {
+            format!("template {} -> {}", self.from, self.to)
+        }
+    }
+}
+
 pub fn run(args: &UpgradeArgs) -> Result<()> {
     let workspace = Workspace::discover()?;
     let config = Config::load()?;
@@ -592,11 +605,7 @@ fn plan_owned(
         });
         return;
     }
-    let _ = writeln!(
-        plan.diff,
-        "### {path} (template {} -> {})",
-        labels.from, labels.to
-    );
+    let _ = writeln!(plan.diff, "### {path} ({})", labels.change());
     if let Some(old) = old {
         plan.diff.push_str(&unified(old, new, path));
     } else {
@@ -758,7 +767,7 @@ fn append_upgrade_diff(root: &Path, labels: &Labels, diff: &str) -> Result<()> {
     }
     let _ = write!(
         text,
-        "# Workspace upgrade: template {} -> {}\n\
+        "# Workspace upgrade: {}\n\
          #\n\
          # These are the template's changes to files this workspace owns. They were NOT applied.\n\
          # Bring each one into the workspace copy, keeping the workspace's own edits, then delete\n\
@@ -766,7 +775,7 @@ fn append_upgrade_diff(root: &Path, labels: &Labels, diff: &str) -> Result<()> {
          # `git apply --include=<path> .workbay/upgrade.diff` applies one file's change (all of\n\
          # them without --include); it refuses where the workspace's edits overlap, so bring\n\
          # those in by hand.\n\n{diff}",
-        labels.from, labels.to
+        labels.change()
     );
     fs::write(&path, text).with_context(|| format!("couldn't write {}", path.display()))
 }

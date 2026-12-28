@@ -294,11 +294,12 @@ impl BranchPrefix {
             PrefixSource::Config => format!("branch prefix '{value}' (from config)"),
             PrefixSource::GitHub => format!("branch prefix '{value}' (your GitHub login)"),
             PrefixSource::Workspace => format!(
-                "branch prefix '{value}' (recorded in this workspace when it was created; set \
-                 `branch_prefix` in your config to use your own)"
+                "new branches here get '{value}/', the prefix recorded when the workspace was \
+                 created (maybe someone else's): set yours with `wb config set branch_prefix <you>`"
             ),
             PrefixSource::None => {
-                "no branch prefix: set `branch_prefix` in your config, or log in to gh".to_owned()
+                "no branch prefix: set one with `wb config set branch_prefix <you>`, or log in to gh"
+                    .to_owned()
             }
         }
     }
@@ -307,7 +308,7 @@ impl BranchPrefix {
 pub fn warn_no_prefix() {
     ui::warn(
         "couldn't get your GitHub login from gh, so new branches get no prefix; \
-         set `branch_prefix` in your config (see `wb config edit`)",
+         set one with `wb config set branch_prefix <you>`",
     );
 }
 

@@ -3,7 +3,7 @@
 A workspace starts as a rendering of a template. Templates change: a new workbay release improves the built-in one, or you edit your own. `wb upgrade` brings a workspace up to date with its template and keeps the edits you and your agents made.
 
 ```sh
-wb upgrade --dry-run   # list the changes and show the diffs; write nothing
+wb upgrade --dry-run   # list the changes, and the diffs you'd reconcile by hand; write nothing
 wb upgrade             # apply them
 git diff               # review, then commit
 ```

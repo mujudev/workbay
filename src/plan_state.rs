@@ -162,11 +162,18 @@ impl Drift {
         let name = plans::command_name(plan);
         let status = plan.status();
         match self {
-            Self::UnloggedCommits { worktree, commits } => format!(
-                "{worktree}: {} newer than the last progress log entry in \
-                 {file}; log them with `wb plan note {name} \"<what they did; what's next>\"`",
-                ui::count(*commits, "commit", "commits")
-            ),
+            Self::UnloggedCommits { worktree, commits } => {
+                let (pronoun, what) = if *commits == 1 {
+                    ("it", "it did")
+                } else {
+                    ("them", "they did")
+                };
+                format!(
+                    "{worktree}: {} newer than the last progress log entry in \
+                     {file}; log {pronoun} with `wb plan note {name} \"<what {what}; what's next>\"`",
+                    ui::count(*commits, "commit", "commits")
+                )
+            }
             Self::MergedButOpen {
                 worktree,
                 pull_request,

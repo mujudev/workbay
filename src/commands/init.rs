@@ -132,8 +132,8 @@ fn next_steps(name: &str, cd: bool, prefixless: bool) {
     }
     if prefixless {
         steps.push((
-            "wb config edit".to_owned(),
-            "set `branch_prefix`, so your branches are <you>/<topic>".to_owned(),
+            "wb config set branch_prefix <you>".to_owned(),
+            "so your branches are <you>/<topic>".to_owned(),
         ));
     }
     if !github::is_available() {

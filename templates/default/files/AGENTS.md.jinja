@@ -68,7 +68,7 @@ At the end of a session, so the next session or another agent can pick up the wo
 2. **Documents.** Durable findings go in `notes/` (a research note when they have sources). Each choice someone might later question gets its own decision file: `wb new decision "<title>"`, filled in, with `status: accepted` once it's made and the plan in `plan:`. If it replaces an earlier decision, mark that one superseded (see Documents). Update any runbook or spec whose facts the session changed.
 3. **README.** Update Status if the project's state changed, and Repos or Links if they changed.
 4. **Tasks.** If Tools lists a task tracker, bring each related task in line with its plan's `status` (and its description, if the scope changed). For a plan with no task, ask the user whether to create one, and put its link in the plan's `task:` field.
-5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work; don't push without asking. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
+5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work. Pushing a task's own branch is fine{% if "claude" in layers %} (worktree sessions have it pre-approved){% endif %}; ask before pushing anything else. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
 6. **Commit** the workspace files this session changed, as Committing workspace changes describes. Don't commit AGENTS.md or agent configuration changes the user hasn't approved.
 7. **Check.** Run `wb plan check` and fix what it reports for the plans and worktrees this session touched (unlogged commits, uncommitted plan edits, worktrees no plan claims), and `wb doctor` for documents this session wrote (missing fields, broken links). Commit the fixes.
 8. **Back up.** `wb backup` pushes the workspace, so ask the user before running it{% if "claude" in layers %} (in Claude Code, its permission prompt does){% endif %}. If the workspace has no remote, mention once that `wb backup` would create a private one.
@@ -132,7 +132,7 @@ Each kind of document has its own directory and scaffold. `wb new <type> "<title
 - **postmortem** (`notes/postmortems/`): something broke in a way worth learning from.
 - **spec** (`notes/specs/`): a design needs agreement before it's built.
 
-Anything else is a free-form note in `notes/`, or reference material in `notes/references/`; those don't need frontmatter.
+`wb new --list` shows every type, including any the template adds beyond these. Anything else is a free-form note in `notes/`, or reference material in `notes/references/`; those don't need frontmatter.
 
 - **Frontmatter.** Typed documents share these fields: `type`; `status` (the scaffold's comment lists the values); `created` and `updated`; `owner`; `plan`, the plan it came from, by file name; `repos`; `tags`; `supersedes` and `superseded_by`, by file name; and `links`, copies published elsewhere (a doc, an issue, a thread). Keep `status` and `updated` current. The title is the first heading.
 - **Superseded, not deleted.** When a decision or spec replaces an earlier one, give the new one `supersedes:`, and set the old one's `superseded_by:` and `status: superseded`.
@@ -148,7 +148,7 @@ Prefer test-driven development wherever it's practical.
 
 ## Git safety
 
-- Never force-push, rewrite shared history, or push to a default branch without asking.
+- Never force-push, rewrite shared history, or push to a default branch or anyone else's branch without asking. Pushing your task's own branch is fine.
 - Confirm before anything destructive or outward-facing: deleting data, deploying, posting to GitHub, chat, or a tracker, publishing packages.
 - Never commit secrets.
 

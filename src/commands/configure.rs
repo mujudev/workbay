@@ -17,6 +17,7 @@ pub fn run(command: &ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Show => show(),
         ConfigCommand::Edit => edit(),
+        ConfigCommand::Set { key, value } => set(key, value),
         ConfigCommand::Init { force } => init(*force),
     }
 }
@@ -71,6 +72,50 @@ fn edit() -> Result<()> {
     if let Err(err) = Config::load() {
         ui::warn(format_args!("{err:#}"));
     }
+    Ok(())
+}
+
+/// The settings `wb config set` changes: plain strings at the top level.
+const SETTABLE: [&str; 2] = ["branch_prefix", "template"];
+
+fn set(key: &str, value: &str) -> Result<()> {
+    if !SETTABLE.contains(&key) {
+        bail!(
+            "`wb config set` takes {}; edit other settings with `wb config edit`",
+            SETTABLE.join(", ")
+        );
+    }
+    let path = config::path()?;
+    if !path.exists() {
+        write_starter(&path)?;
+    }
+    let before =
+        fs::read_to_string(&path).with_context(|| format!("couldn't read {}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = before.parse().with_context(|| {
+        format!(
+            "{} isn't valid TOML; fix it with `wb config edit`",
+            path.display()
+        )
+    })?;
+    // Empty means "use the default" for the template (an empty name isn't one).
+    if key == "template" && value.is_empty() {
+        doc.remove(key);
+    } else {
+        doc[key] = toml_edit::value(value);
+    }
+    fs::write(&path, doc.to_string())
+        .with_context(|| format!("couldn't write {}", path.display()))?;
+    // A value the config rejects (a prefix git can't use, say) puts the file back.
+    let check = Config::load().and_then(|config| match key {
+        "branch_prefix" => config::validate_branch_prefix(value).map(|()| config),
+        "template" => crate::template::Template::load(&config.template).map(|_| config),
+        _ => Ok(config),
+    });
+    if let Err(err) = check {
+        fs::write(&path, before).with_context(|| format!("couldn't restore {}", path.display()))?;
+        return Err(err.context(format!("didn't set {key}")));
+    }
+    ui::note(format_args!("set {key} = {value:?} in {}", path.display()));
     Ok(())
 }
 
