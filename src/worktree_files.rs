@@ -13,7 +13,7 @@ use std::{fs, io};
 
 use anyhow::{Context, Result};
 
-use crate::config::Config;
+use crate::config::{Config, PrefixSource};
 use crate::template::{Rendered, Template};
 use crate::workspace::Workspace;
 use crate::{git, json_merge, records, state, ui, workspace};
@@ -107,7 +107,14 @@ pub fn personal_vars(
         .and_then(toml::Value::as_str)
         .map(str::to_owned);
     let prefix = config.branch_prefix_for(recorded.as_deref())?;
-    vars.insert("branch_prefix".to_owned(), toml::Value::from(prefix.value));
+    // Only your own prefix: the recorded one is the workspace creator's, and settings
+    // must not pre-approve pushing their branches.
+    let value = if prefix.source == PrefixSource::Workspace {
+        String::new()
+    } else {
+        prefix.value
+    };
+    vars.insert("branch_prefix".to_owned(), toml::Value::from(value));
     Ok(vars)
 }
 

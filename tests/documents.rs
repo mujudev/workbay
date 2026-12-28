@@ -803,3 +803,35 @@ fn doctor_doesnt_follow_symlinks_or_flag_what_workbay_and_lfs_keep() {
     assert!(!report.contains("logo.bin"), "{report}");
     assert!(!report.contains("demo.mp4"), "{report}");
 }
+
+#[test]
+fn doctor_and_brief_flag_template_text_left_in_an_active_plan() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let plan = PathBuf::from(env.stdout(&root, &["plan", "new", "Fix login"]).trim());
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("still has the template's text in Goal, Context, Approach, Steps"),
+        "{report}"
+    );
+    let text = read(&plan).replace(
+        "What \"done\" means, in terms someone could check.",
+        "Logins work with SSO.",
+    );
+    fs::write(&plan, text).unwrap();
+    let brief = env.stdout(&root.join("worktrees/app/fix"), &["brief"]);
+    assert!(
+        brief.contains("template's text in Context, Approach, Steps"),
+        "{brief}"
+    );
+    // A draft is allowed to be unfinished.
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "status=draft"])
+        .assert()
+        .success();
+    assert!(!doctor(&env, &root, &[], true).contains("template's text"));
+}

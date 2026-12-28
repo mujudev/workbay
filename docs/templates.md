@@ -53,7 +53,7 @@ Worktree files belong to workbay, not the repo:
 | Variable | Value |
 |---|---|
 | `name` | The workspace name. |
-| `branch_prefix` | In worktree files, the branch prefix of whoever creates the worktree; in workspace files, the one recorded when the workspace was created, so don't use it in files the workspace shares. `""` for none. |
+| `branch_prefix` | In worktree files, the branch prefix of whoever creates the worktree (`""` if they have none of their own: the workspace's recorded one belongs to someone else); in workspace files, the one recorded when the workspace was created, so don't use it in files the workspace shares. |
 | `layers` | The workspace's layers, e.g. `{% if "claude" in layers %}`. |
 | `workbay_version` | The workbay version rendering the template. |
 | anything in `[vars]` | From your config, or `wb init --var key=value`. |

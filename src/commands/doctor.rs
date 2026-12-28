@@ -317,6 +317,9 @@ fn drift(
     for finding in plan_state::findings(&views, &unclaimed) {
         report.check(Check::Warn, finding);
     }
+    for finding in plan_state::main_clone_edits(workspace, &rows) {
+        report.check(Check::Warn, finding);
+    }
 }
 
 /// The document checks (`doc_checks`), as warnings; with `--strict`, gaps in strict

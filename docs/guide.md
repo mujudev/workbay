@@ -142,8 +142,11 @@ Worktrees no plan claims are listed after the plans, then any drift: places wher
 - **Missing worktree:** an open plan names a worktree that doesn't exist.
 - **Unsaved edits:** plan changes not committed to the workspace, so other sessions and machines don't see them.
 - **Unclaimed worktree:** a worktree no plan claims.
+- **Edits in a main clone:** changes to tracked files in `repos/<repo>`, which should stay clean on its default branch (untracked files like `.env` are fine).
 
-Each comes with what to do about it. `wb plan check` lists them (offline, so without merged pull requests) and exits 1 when there are any, for scripts and agent hooks; `wb plan check <plan>` checks one plan. `wb brief` and `wb doctor` show them too.
+Each comes with what to do about it. `wb plan check` lists them (offline, so as of the last fetch, and without merged pull requests) and exits 1 when there are any, for scripts and agent hooks; `wb plan check <plan>` checks one plan. `wb brief` and `wb doctor` show them too, and also point out an active plan that still has the template's text in sections like Goal or Steps.
+
+A branch with no upstream shows how many of its commits are on no remote yet (`no upstream, 2 unpushed` in `wb status`, `unpushed` in its JSON).
 
 `wb plan check --hook` is for agent hooks. It reads the hook's JSON on stdin and reminds the session about unlogged commits in the worktree it's in (or in every plan, at the workspace root). Claude Code's layer runs it twice:
 

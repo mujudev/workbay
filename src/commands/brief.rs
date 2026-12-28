@@ -5,8 +5,9 @@
 //! are reported in its output.
 
 use std::collections::HashMap;
-use std::env;
 use std::fmt::Write as _;
+use std::path::Path;
+use std::{env, fs};
 
 use anyhow::Result;
 
@@ -16,7 +17,7 @@ use crate::config::{Config, PlansConfig};
 use crate::plan_state::State;
 use crate::plans::Plan;
 use crate::workspace::Workspace;
-use crate::{git, plan_state, plans, state};
+use crate::{doc_checks, git, plan_state, plans, state, workspace};
 
 /// How many progress log entries a worktree brief shows.
 const LOG_ENTRIES: usize = 3;
@@ -55,7 +56,10 @@ fn render() -> Result<String> {
         .ok()
         .and_then(|rows| plan_state::current_worktree(&workspace, rows, &here));
     let Some(row) = worktree else {
-        let drift = plan_state::findings(&views, &unclaimed);
+        let mut drift = plan_state::findings(&views, &unclaimed);
+        if let Ok(rows) = &rows {
+            drift.extend(plan_state::main_clone_edits(&workspace, rows));
+        }
         return Ok(workspace_brief(
             &workspace,
             &plans,
@@ -161,6 +165,20 @@ fn worktree_brief(
             push_plan(&mut out, plan, &state(plan));
             if let Some(problem) = &plan.problem {
                 attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
+            }
+            let relative = format!("{}/{}", plans::PLANS_DIR, plan.file_name);
+            if matches!(plan.status(), "active" | "blocked")
+                && workspace::reject_symlinks(&workspace.root, Path::new(&relative)).is_ok()
+                && let Ok(text) = fs::read_to_string(workspace.root.join(&relative))
+            {
+                let sections =
+                    plans::placeholder_sections(&text, &plans::template_text(&workspace.root));
+                if !sections.is_empty() {
+                    attention.push(format!(
+                        "{relative}: {}",
+                        doc_checks::placeholder_message(plan.status(), &sections)
+                    ));
+                }
             }
         }
         None => out.push_str(

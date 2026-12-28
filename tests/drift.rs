@@ -319,3 +319,109 @@ fn a_log_entry_written_by_hand_the_same_day_counts() {
     save_plans(&env, &root);
     env.wb(&root).args(["plan", "check"]).assert().success();
 }
+
+#[test]
+fn edits_in_a_main_clone_are_drift() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    // Untracked files like .env belong in the main clone.
+    fs::write(root.join("repos/app/.env"), "TOKEN=1\n").unwrap();
+    env.wb(&root).args(["plan", "check"]).assert().success();
+    fs::write(
+        root.join("repos/app/README.md"),
+        "edited in the main clone\n",
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("repos/app: 1 change(s) to tracked files").and(contains("worktree")));
+    env.wb(&root)
+        .arg("brief")
+        .assert()
+        .success()
+        .stdout(contains("repos/app: 1 change(s) to tracked files"));
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("repos/app: 1 change(s) to tracked files"));
+}
+
+#[test]
+fn unpushed_commits_show_without_an_upstream() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "local"])
+        .assert()
+        .success();
+    commit(&env, &root.join("worktrees/app/local"), "a.txt", None);
+    env.wb(&root)
+        .args(["status", "--offline"])
+        .assert()
+        .success()
+        .stdout(contains("no upstream, 1 unpushed"));
+    let rows = env.json(&root, &["status", "--offline", "--json"]);
+    assert_eq!(rows["worktrees"][1]["unpushed"], 1, "{rows}");
+}
+
+#[test]
+fn checks_say_they_work_from_the_last_fetch() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .success()
+        .stderr(contains("last fetch"));
+    env.wb(&root)
+        .args(["clean", "--dry-run", "--offline"])
+        .assert()
+        .success()
+        .stderr(contains("last fetch"));
+}
+
+#[test]
+fn a_branch_whose_upstream_is_gone_isnt_unpushed() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "merged"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/merged");
+    commit(&env, &worktree, "a.txt", None);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    // The pull request was squash-merged and GitHub deleted the branch.
+    env.git(
+        &worktree,
+        &["push", "-q", "origin", "--delete", "tester/merged"],
+    );
+    env.git(&worktree, &["fetch", "-q", "--prune"]);
+    env.wb(&root)
+        .args(["status", "--offline"])
+        .assert()
+        .success()
+        .stdout(contains("upstream gone").and(contains("unpushed").not()));
+}
+
+#[test]
+fn worktree_new_activates_a_draft_that_already_lists_it() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let plan = new_plan(&env, &root, "Fix login");
+    // The entry is already there, written by hand: nothing to add.
+    set(&plan, "repo: <repo>", "repo: app");
+    set(&plan, "branch: <branch>", "branch: tester/fix");
+    set(
+        &plan,
+        "worktree: worktrees/<repo>/<topic>",
+        "worktree: worktrees/app/fix",
+    );
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    assert!(read(&plan).contains("status: active"), "{}", read(&plan));
+}

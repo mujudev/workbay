@@ -70,6 +70,7 @@ fn finding(path: impl Into<String>, message: impl Into<String>) -> Finding {
 /// and every required field with a value. Returns how many there are.
 fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> usize {
     let mut count = 0;
+    let plan_template = plans::template_text(root);
     for (name, doc_type) in types {
         // A symlinked directory is reported with the other files git can see.
         if workspace::reject_symlinks(root, Path::new(&doc_type.dir)).is_err() {
@@ -130,11 +131,22 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
             };
             // Valid YAML can still not fit the plan format (`repos: api`), and then the
             // plan's claims on worktrees are lost.
-            if name == PLAN
-                && let Some(problem) = plans::parse(file_name.clone(), &text).problem
-            {
-                findings.push(gap(problem));
-                continue;
+            if name == PLAN {
+                let parsed = plans::parse(file_name.clone(), &text);
+                if let Some(problem) = parsed.problem {
+                    findings.push(gap(problem));
+                    continue;
+                }
+                // Work has started, so the scaffold's text is a gap, not a draft.
+                if matches!(parsed.status(), "active" | "blocked") {
+                    let sections = plans::placeholder_sections(&text, &plan_template);
+                    if !sections.is_empty() {
+                        findings.push(finding(
+                            &path,
+                            placeholder_message(parsed.status(), &sections),
+                        ));
+                    }
+                }
             }
             if let Some(declared) = fields.get("type").and_then(serde_json::Value::as_str)
                 && declared != name
@@ -156,6 +168,15 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
         }
     }
     count
+}
+
+/// The message for an active plan that still has the scaffold's text.
+pub fn placeholder_message(status: &str, sections: &[String]) -> String {
+    format!(
+        "{status}, but still has the template's text in {}; fill them in (`wb plan step` and \
+         `wb plan set` cover steps and fields)",
+        sections.join(", ")
+    )
 }
 
 fn is_empty(value: &serde_json::Value) -> bool {

@@ -464,24 +464,27 @@ fn check(workspace: &Workspace, query: Option<&str>) -> Result<ExitCode> {
     let rows = status::collect(workspace, Network::Offline)?;
     let idle_days = Config::load()?.plans.idle_days;
     let (views, unclaimed) = plan_state::by_plan(workspace, &plans, &rows, idle_days);
-    let findings = match query {
-        Some(query) => {
-            let plan = find(workspace, query)?;
-            let view = views
-                .iter()
-                .find(|view| view.plan.file_name == plan.file_name);
-            view.map(|view| plan_state::findings(std::slice::from_ref(view), &[]))
-                .unwrap_or_default()
-        }
-        None => plan_state::findings(&views, &unclaimed),
+    let findings = if let Some(query) = query {
+        let plan = find(workspace, query)?;
+        let view = views
+            .iter()
+            .find(|view| view.plan.file_name == plan.file_name);
+        view.map(|view| plan_state::findings(std::slice::from_ref(view), &[]))
+            .unwrap_or_default()
+    } else {
+        let mut findings = plan_state::findings(&views, &unclaimed);
+        findings.extend(plan_state::main_clone_edits(workspace, &rows));
+        findings
     };
     for finding in &findings {
         println!("{finding}");
     }
+    // Offline: what the remotes have is what the last fetch saw.
     if findings.is_empty() {
-        ui::note("no drift: the plans match git");
+        ui::note("no drift: the plans match git (as of the last fetch; `wb sync` fetches)");
         Ok(ExitCode::SUCCESS)
     } else {
+        ui::note("as of the last fetch; `wb sync` fetches");
         Ok(ExitCode::FAILURE)
     }
 }

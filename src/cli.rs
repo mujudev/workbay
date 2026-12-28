@@ -32,7 +32,8 @@ Examples:
 const STATUS_EXAMPLES: &str = "\
 Columns:
   CHANGES       uncommitted files, untracked ones included
-  BEHIND/AHEAD  commits behind and ahead of the branch's upstream
+  BEHIND/AHEAD  commits behind and ahead of the branch's upstream; with no upstream,
+                how many are on no remote (unpushed)
   PR            the newest pull request for the branch (needs gh)
   PLAN          the plan whose `repos:` block names this worktree or branch
 

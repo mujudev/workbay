@@ -178,7 +178,6 @@ pub fn describe_unclaimed(row: &Row) -> String {
     )
 }
 
-/// The worktree under `worktrees/` that `dir` is in, if any.
 /// The plan that claims the worktree `dir` is in (anywhere inside it), found from the
 /// path alone: `worktrees/<repo>/<slug>` and its branch.
 pub fn claiming_plan_at<'a>(
@@ -205,6 +204,7 @@ pub fn worktree_at(workspace: &Workspace, dir: &Path) -> Option<(String, String,
         .then(|| (repo.clone(), format!("worktrees/{repo}/{slug}"), path))
 }
 
+/// The worktree under `worktrees/` that `dir` is in, if any.
 pub fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {
     let dir = dir.canonicalize().ok()?;
     let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
@@ -323,6 +323,27 @@ pub fn record_claimed(workspace: &Workspace, plan: &Plan, repo: &str, path: &Pat
         );
         let _ = records::set(workspace, repo, records::LOGGED, path, &value);
     }
+}
+
+/// Main clones with changes to tracked files, which AGENTS.md rules out: `wb sync` only
+/// fast-forwards a clean clone, and new worktrees start from it. Untracked files (`.env`)
+/// belong there and don't count.
+pub fn main_clone_edits(workspace: &Workspace, rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .filter(|row| row.main_clone && !row.missing)
+        .filter_map(|row| {
+            let changes =
+                git::change_count(&workspace.root.join(&row.path), git::Untracked::Exclude).ok()?;
+            (changes > 0).then(|| {
+                format!(
+                    "{}: {changes} change(s) to tracked files in the main clone; move them to a \
+                     worktree (`git stash` there, `git stash pop` in the worktree), so `wb sync` \
+                     can keep it current",
+                    row.path
+                )
+            })
+        })
+        .collect()
 }
 
 /// Every drift message for `views`, then one for each worktree no plan claims.

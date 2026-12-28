@@ -134,6 +134,9 @@ pub struct Summary {
     pub changes: usize,
     /// Commits behind and ahead of the upstream, or `None` without one.
     pub behind_ahead: Option<(u32, u32)>,
+    /// Whether the branch has an upstream configured, even one that's gone (deleted
+    /// after a merge) or was never fetched.
+    pub has_upstream: bool,
 }
 
 pub fn summary(dir: &Path) -> Result<Summary> {
@@ -144,7 +147,9 @@ pub fn summary(dir: &Path) -> Result<Summary> {
 fn parse_summary(text: &str) -> Summary {
     let mut summary = Summary::default();
     for line in text.lines() {
-        if let Some(counts) = line.strip_prefix("# branch.ab ") {
+        if line.starts_with("# branch.upstream ") {
+            summary.has_upstream = true;
+        } else if let Some(counts) = line.strip_prefix("# branch.ab ") {
             let mut parts = counts.split_whitespace();
             let ahead = parts.next().and_then(|n| n.strip_prefix('+')?.parse().ok());
             let behind = parts.next().and_then(|n| n.strip_prefix('-')?.parse().ok());
@@ -484,6 +489,16 @@ mod tests {
             Summary {
                 changes: 2,
                 behind_ahead: Some((3, 2)),
+                has_upstream: true,
+            }
+        );
+        // An upstream that's gone: configured, but nothing to compare against.
+        assert_eq!(
+            parse_summary("# branch.head topic\n# branch.upstream origin/topic\n"),
+            Summary {
+                changes: 0,
+                behind_ahead: None,
+                has_upstream: true,
             }
         );
         assert_eq!(

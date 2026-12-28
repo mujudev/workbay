@@ -344,6 +344,38 @@ pub fn command_name(plan: &Plan) -> &str {
     if is_plain_name(stem) { stem } else { "<plan>" }
 }
 
+/// The workspace's plan scaffold, or the built-in one. Never fails: a missing or
+/// unreadable scaffold means the built-in one.
+pub fn template_text(root: &Path) -> String {
+    let relative = format!("{PLANS_DIR}/{TEMPLATE_FILE}");
+    workspace::reject_symlinks(root, Path::new(&relative))
+        .ok()
+        .and_then(|()| fs::read_to_string(root.join(&relative)).ok())
+        .unwrap_or_else(|| FALLBACK_TEMPLATE.to_owned())
+}
+
+/// The sections of a plan that still hold the scaffold's text word for word: `## `
+/// sections with content in the template, except the ones filled in later (the
+/// progress log and the outcome).
+pub fn placeholder_sections(text: &str, template: &str) -> Vec<String> {
+    let content = |text: &str, heading: &str| {
+        section(text, heading).map(|lines| lines.join("\n").trim().to_owned())
+    };
+    template
+        .lines()
+        .filter_map(|line| line.strip_prefix("## ").map(str::trim))
+        .filter(|heading| {
+            !heading.eq_ignore_ascii_case(LOG_HEADING)
+                && !heading.eq_ignore_ascii_case(OUTCOME_HEADING)
+        })
+        .filter(|heading| {
+            let scaffold = content(template, heading).unwrap_or_default();
+            !scaffold.is_empty() && content(text, heading).as_deref() == Some(scaffold.as_str())
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The lines of the `## heading` section (not including the heading), matched
 /// case-insensitively. Ends at the next `#` or `##` heading.
 pub fn section<'a>(text: &'a str, heading: &str) -> Option<Vec<&'a str>> {

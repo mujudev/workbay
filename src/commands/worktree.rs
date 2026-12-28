@@ -205,10 +205,14 @@ fn record_in_plan(
     // Starting work on a draft plan makes it active. Other statuses are the plan's own.
     let activate = found.meta.status.as_deref() == Some("draft");
     let result = plan::edit(workspace, found, |text| {
-        let Some(text) = plans::add_repo(text, repo, branch, relative)? else {
-            return Ok(text.to_owned());
+        let text = match plans::add_repo(text, repo, branch, relative)? {
+            Some(text) => {
+                added = true;
+                text
+            }
+            None if activate => text.to_owned(),
+            None => return Ok(text.to_owned()),
         };
-        added = true;
         let text = if activate {
             plans::set_field(&text, "status", "active")?
         } else {
@@ -236,6 +240,9 @@ fn record_in_plan(
                 name.trim_end_matches(".md")
             ));
         }
+        Ok(()) if activate => ui::note(format_args!(
+            "notes/plans/{name} already records it; marked it active (it was a draft)"
+        )),
         Ok(()) => ui::note(format_args!("notes/plans/{name} already records it")),
         Err(err) => {
             ui::warn(format_args!("{err:#}"));

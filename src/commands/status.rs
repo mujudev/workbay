@@ -27,6 +27,11 @@ pub struct Row {
     pub changes: usize,
     pub behind: Option<u32>,
     pub ahead: Option<u32>,
+    /// With no upstream configured: commits on no remote at all.
+    pub unpushed: Option<usize>,
+    /// An upstream is configured but git can't compare against it: deleted on the remote
+    /// (after a merge, often), or never fetched.
+    pub upstream_gone: bool,
     pub pull_request: Option<String>,
     pub plan: Option<String>,
 }
@@ -236,6 +241,8 @@ fn row(
         changes: 0,
         behind: None,
         ahead: None,
+        unpushed: None,
+        upstream_gone: false,
         pull_request: None,
         plan,
     };
@@ -247,6 +254,10 @@ fn row(
     if let Some((behind, ahead)) = summary.behind_ahead {
         row.behind = Some(behind);
         row.ahead = Some(ahead);
+    } else if summary.has_upstream {
+        row.upstream_gone = true;
+    } else if !row.main_clone {
+        row.unpushed = git::unpushed_commits(&worktree.path).ok();
     }
     row
 }
@@ -307,7 +318,13 @@ pub fn table(rows: &[Row]) -> String {
                 },
                 match (row.behind, row.ahead) {
                     (Some(behind), Some(ahead)) => format!("-{behind} +{ahead}"),
-                    _ => "no upstream".to_owned(),
+                    _ if row.upstream_gone => "upstream gone".to_owned(),
+                    _ => match row.unpushed {
+                        Some(unpushed) if unpushed > 0 => {
+                            format!("no upstream, {unpushed} unpushed")
+                        }
+                        _ => "no upstream".to_owned(),
+                    },
                 },
                 if row.main_clone {
                     "(main clone)".to_owned()

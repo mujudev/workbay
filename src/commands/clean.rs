@@ -36,7 +36,10 @@ pub fn run(args: &CleanArgs) -> Result<()> {
     let candidates = find_candidates(&workspace, &plans, online)?;
 
     if candidates.is_empty() {
-        ui::note("nothing to clean: no worktree has a done plan or a merged branch");
+        ui::note(
+            "nothing to clean: no worktree has a done plan or a merged branch (merged branches \
+             as of the last fetch; `wb sync` fetches)",
+        );
         return Ok(());
     }
     let mut removed = Vec::new();

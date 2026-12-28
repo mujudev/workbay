@@ -935,15 +935,19 @@ fn personal_prefixes_cost_one_gh_call_and_cover_existing_branches() {
         "{settings}"
     );
 
-    // With no personal prefix, `--var branch_prefix` is the fallback worktree files use.
+    // With no prefix of your own, worktree files pre-approve no prefix at all: the
+    // workspace's recorded one is someone else's (here `team`, after `--var`).
     env.wb(&root)
         .args(["upgrade", "--var", "branch_prefix=team"])
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
         .success();
     let settings = read(&root.join("worktrees/app/task/.claude/settings.local.json"));
+    assert!(!settings.contains("team/*"), "{settings}");
+    assert!(!settings.contains("lead/*"), "{settings}");
+    // The branch wb created there is still yours to push.
     assert!(
-        settings.contains("Bash(git push origin team/*)"),
+        settings.contains("Bash(git push origin lead/task)"),
         "{settings}"
     );
 }
