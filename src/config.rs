@@ -242,22 +242,73 @@ impl Config {
     /// The prefix for new branches: `WORKBAY_BRANCH_PREFIX`, then `branch_prefix` in the
     /// config, then your GitHub login. Empty if none of those is available.
     pub fn resolve_branch_prefix(&self) -> Result<String> {
-        let prefix = if let Ok(value) = env::var("WORKBAY_BRANCH_PREFIX") {
-            value
-        } else if let Some(value) = &self.branch_prefix {
-            value.clone()
-        } else if let Ok(login) = github::login() {
-            login
-        } else {
-            ui::warn(
-                "couldn't get your GitHub login from gh, so new branches get no prefix; \
-                 set `branch_prefix` in your config (see `wb config edit`)",
-            );
-            String::new()
-        };
-        validate_branch_prefix(&prefix)?;
-        Ok(prefix)
+        let prefix = self.branch_prefix_for(None)?;
+        if prefix.source == PrefixSource::None {
+            warn_no_prefix();
+        }
+        Ok(prefix.value)
     }
+
+    /// The prefix for new branches, and where it comes from. The prefix is personal:
+    /// `WORKBAY_BRANCH_PREFIX`, then your config, then your GitHub login. `recorded`, the
+    /// prefix of whoever created the workspace, is only a fallback.
+    pub fn branch_prefix_for(&self, recorded: Option<&str>) -> Result<BranchPrefix> {
+        let (value, source) = if let Ok(value) = env::var("WORKBAY_BRANCH_PREFIX") {
+            (value, PrefixSource::Env)
+        } else if let Some(value) = &self.branch_prefix {
+            (value.clone(), PrefixSource::Config)
+        } else if let Ok(login) = github::login() {
+            (login, PrefixSource::GitHub)
+        } else if let Some(value) = recorded.filter(|value| !value.is_empty()) {
+            (value.to_owned(), PrefixSource::Workspace)
+        } else {
+            (String::new(), PrefixSource::None)
+        };
+        validate_branch_prefix(&value)?;
+        Ok(BranchPrefix { value, source })
+    }
+}
+
+/// Where the branch prefix came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixSource {
+    Env,
+    Config,
+    GitHub,
+    /// Recorded in the workspace when it was created: someone else's, maybe.
+    Workspace,
+    None,
+}
+
+pub struct BranchPrefix {
+    pub value: String,
+    pub source: PrefixSource,
+}
+
+impl BranchPrefix {
+    /// "'alice' (from config)", for `wb doctor`.
+    pub fn describe(&self) -> String {
+        let value = &self.value;
+        match self.source {
+            PrefixSource::Env => format!("branch prefix '{value}' (from WORKBAY_BRANCH_PREFIX)"),
+            PrefixSource::Config => format!("branch prefix '{value}' (from config)"),
+            PrefixSource::GitHub => format!("branch prefix '{value}' (your GitHub login)"),
+            PrefixSource::Workspace => format!(
+                "branch prefix '{value}' (recorded in this workspace when it was created; set \
+                 `branch_prefix` in your config to use your own)"
+            ),
+            PrefixSource::None => {
+                "no branch prefix: set `branch_prefix` in your config, or log in to gh".to_owned()
+            }
+        }
+    }
+}
+
+pub fn warn_no_prefix() {
+    ui::warn(
+        "couldn't get your GitHub login from gh, so new branches get no prefix; \
+         set `branch_prefix` in your config (see `wb config edit`)",
+    );
 }
 
 /// Checks that a branch prefix is safe to use in git refs and file paths.

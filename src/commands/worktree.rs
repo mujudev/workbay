@@ -10,9 +10,8 @@ use serde::Serialize;
 
 use crate::cli::{WorktreeCommand, WorktreeNewArgs};
 use crate::commands::plan;
-use crate::config::{Config, InstallMode};
+use crate::config::{Config, InstallMode, PrefixSource};
 use crate::git::Checkout;
-use crate::state::State;
 use crate::workspace::Workspace;
 use crate::{
     config, git, github, hooks, json, plan_state, plans, process, shell, ui, workspace,
@@ -237,19 +236,15 @@ fn branch_and_slug(
     Ok((format!("{prefix_slash}{topic}"), slugify(topic)))
 }
 
-/// The prefix recorded for this workspace, unless `WORKBAY_BRANCH_PREFIX` overrides it.
+/// Your prefix for new branches (see `Config::branch_prefix_for`), with the one recorded
+/// in the workspace as the fallback.
 fn branch_prefix(workspace: &Workspace, config: &Config) -> Result<String> {
-    if env::var_os("WORKBAY_BRANCH_PREFIX").is_none()
-        && let Some(state) = State::load(&workspace.root)?
-        && let Some(prefix) = state
-            .vars
-            .get("branch_prefix")
-            .and_then(toml::Value::as_str)
-    {
-        config::validate_branch_prefix(prefix)?;
-        return Ok(prefix.to_owned());
+    let prefix =
+        config.branch_prefix_for(worktree_files::recorded_prefix(workspace)?.as_deref())?;
+    if prefix.source == PrefixSource::None {
+        config::warn_no_prefix();
     }
-    config.resolve_branch_prefix()
+    Ok(prefix.value)
 }
 
 fn slugify(branch: &str) -> String {

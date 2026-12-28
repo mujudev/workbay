@@ -38,9 +38,10 @@ fn init_creates_a_committed_workspace() {
     }
     let agents = read(&root.join("AGENTS.md"));
     assert!(agents.starts_with("# demo: agent operating manual"));
-    assert!(agents.contains("`tester/<topic>`"));
+    // Shared files carry no one's branch prefix (it's personal).
+    assert!(!agents.contains("tester/"));
     let settings = read(&root.join(".claude/settings.json"));
-    assert!(settings.contains("Bash(git push origin tester/*)"));
+    assert!(!settings.contains("tester/"));
 
     let log = env.git(&root, &["log", "--format=%s"]);
     assert!(log.starts_with("workspace: scaffold with workbay"), "{log}");

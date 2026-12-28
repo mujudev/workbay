@@ -832,3 +832,118 @@ fn cd_follows_a_symlinked_repos_directory() {
     symlink(&elsewhere, root.join("repos")).unwrap();
     env.wb(&root).args(["cd", "app"]).assert().success();
 }
+
+#[test]
+fn the_branch_prefix_is_personal() {
+    let env = Env::new();
+    // The workspace's creator has the prefix `lead`.
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env("WORKBAY_BRANCH_PREFIX", "lead")
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success();
+    // Shared files don't carry anyone's prefix.
+    assert!(!read(&root.join("AGENTS.md")).contains("lead/"));
+    assert!(!read(&root.join(".claude/settings.json")).contains("lead/"));
+
+    // A teammate with their own prefix gets it, and doctor agrees.
+    env.write_config("branch_prefix = \"alice\"\n");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "task"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("alice/task"));
+    let settings = read(&root.join("worktrees/app/task/.claude/settings.local.json"));
+    assert!(
+        settings.contains("Bash(git push origin alice/*)"),
+        "{settings}"
+    );
+    assert!(!settings.contains("lead/"), "{settings}");
+    env.wb(&root)
+        .arg("doctor")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .stdout(contains("branch prefix 'alice' (from config)"));
+
+    // Without one of their own, the workspace's recorded prefix is the fallback, and
+    // doctor says where it came from.
+    env.write_config("");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "other"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("lead/other"));
+    env.wb(&root)
+        .arg("doctor")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .stdout(contains("branch prefix 'lead' (recorded in this workspace"));
+}
+
+#[test]
+fn personal_prefixes_cost_one_gh_call_and_cover_existing_branches() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env("WORKBAY_BRANCH_PREFIX", "lead")
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "task"])
+        .env("WORKBAY_BRANCH_PREFIX", "lead")
+        .assert()
+        .success();
+    // gh says the user is octo: one lookup for the whole command.
+    let gh = env.fake_gh(&[]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "second"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success()
+        .stderr(contains("octo/second"));
+    let lookups = read(&env.gh_log()).matches("api user").count();
+    assert_eq!(lookups, 1, "{}", read(&env.gh_log()));
+
+    // After an upgrade renders worktree files with octo's prefix, the worktree on
+    // lead/task can still push its own branch without asking.
+    env.wb(&root)
+        .arg("upgrade")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success();
+    let settings = read(&root.join("worktrees/app/task/.claude/settings.local.json"));
+    assert!(
+        settings.contains("Bash(git push origin octo/*)"),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("Bash(git push -u origin lead/task)"),
+        "{settings}"
+    );
+
+    // With no personal prefix, `--var branch_prefix` is the fallback worktree files use.
+    env.wb(&root)
+        .args(["upgrade", "--var", "branch_prefix=team"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success();
+    let settings = read(&root.join("worktrees/app/task/.claude/settings.local.json"));
+    assert!(
+        settings.contains("Bash(git push origin team/*)"),
+        "{settings}"
+    );
+}

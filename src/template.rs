@@ -823,7 +823,13 @@ mod tests {
         let settings: serde_json::Value =
             serde_json::from_slice(&with.files[".claude/settings.json"]).unwrap();
         let allow = settings["permissions"]["allow"].as_array().unwrap();
-        assert!(allow.iter().any(|v| v == "Bash(git push origin me/*)"));
+        // The workspace's settings are shared: no one person's branch prefix in them.
+        assert!(
+            !allow
+                .iter()
+                .any(|v| v.as_str().unwrap().contains("git push")),
+            "{allow:?}"
+        );
         for event in ["Stop", "PreCompact"] {
             let command = settings["hooks"][event][0]["hooks"][0]["command"]
                 .as_str()
@@ -845,7 +851,8 @@ mod tests {
         assert!(agents.contains("`wb help --all`"), "{agents}");
         assert!(agents.contains("never `git worktree add`"), "{agents}");
         assert!(agents.contains("/catchup"));
-        assert!(agents.contains("`me/<topic>`"));
+        assert!(!agents.contains("me/"), "{agents}");
+        assert!(agents.contains("`wb doctor` shows yours"), "{agents}");
 
         // The session procedures are in AGENTS.md; Claude's commands only point to them.
         for section in ["### Starting", "### Catching up", "### Wrapping up"] {
@@ -999,7 +1006,15 @@ mod tests {
                 .into_iter()
                 .filter(|rule| !rule.contains("scripts/"))
                 .collect();
-            allow.push("Bash(/ws/scripts/*)".to_owned());
+            // Worktree files are written per machine, so they pre-approve pushing your
+            // own branches.
+            allow.extend([
+                "Bash(git push -u origin me/fix)".to_owned(),
+                "Bash(git push origin me/fix)".to_owned(),
+                "Bash(git push -u origin me/*)".to_owned(),
+                "Bash(git push origin me/*)".to_owned(),
+                "Bash(/ws/scripts/*)".to_owned(),
+            ]);
             assert_eq!(strings(&mine["allow"]), allow, "{layers:?}");
             assert_eq!(worktree["sandbox"], workspace["sandbox"], "{layers:?}");
         }

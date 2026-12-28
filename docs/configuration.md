@@ -55,11 +55,12 @@ visibility = "private"      # private | internal | public
 
 1. the `WORKBAY_BRANCH_PREFIX` environment variable,
 2. `branch_prefix` in your config,
-3. your GitHub login, if `gh` is installed and logged in.
+3. your GitHub login, if `gh` is installed and logged in,
+4. the prefix recorded in the workspace when it was created, if none of the above is set.
 
-Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`.
+The prefix is yours, not the workspace's: in a workspace someone else created, your branches still get your prefix. `wb doctor` shows the prefix new branches get, and where it comes from. Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`. Changing it never renames existing branches.
 
-A workspace records the prefix it was created with, so changing your config later doesn't rename branches in existing workspaces. To change it in one workspace, run `wb upgrade --var branch_prefix=new-prefix` there. The environment variable still overrides it.
+Workspace files shared through git (`AGENTS.md`, `.claude/settings.json`) don't contain anyone's prefix. The files `wb worktree new` writes into a worktree are per machine, so the Claude Code layer's `.claude/settings.local.json` there pre-approves pushing your own `<prefix>/*` branches and the worktree's own branch. A session started at the workspace root reads only the shared settings, so it asks before each push.
 
 Existing branches never get a prefix: `wb worktree new api feature/search` checks out `feature/search` if it exists locally or on `origin`.
 

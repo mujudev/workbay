@@ -54,12 +54,13 @@ impl Renderer {
         }
     }
 
-    /// The renderer for the workspace as it was last rendered (`.workbay/state.toml`).
+    /// The renderer for the workspace as it was last rendered (`.workbay/state.toml`), with
+    /// your branch prefix (see `personal_vars`).
     pub fn for_workspace(workspace: &Workspace, config: &Config) -> Result<Self> {
         let template = Template::load(&workspace.manifest.workspace.template)?;
         let layers =
             template.choose_layers(workspace.manifest.workspace.layers.as_deref(), &[], &[])?;
-        let vars = recorded_vars(workspace, config)?;
+        let vars = personal_vars(config, recorded_vars(workspace, config)?)?;
         Ok(Self::new(template, layers, vars))
     }
 
@@ -75,6 +76,33 @@ impl Renderer {
         }
         self.template.render_worktree(&self.layers, &vars)
     }
+}
+
+/// The prefix recorded when the workspace was created, if any.
+pub fn recorded_prefix(workspace: &Workspace) -> Result<Option<String>> {
+    Ok(state::State::load(&workspace.root)?.and_then(|state| {
+        state
+            .vars
+            .get("branch_prefix")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    }))
+}
+
+/// `vars` for worktree files, which are written on each machine: `branch_prefix` is the
+/// prefix of whoever runs wb, with the workspace's (the one in `vars`, which
+/// `wb upgrade --var` may have just changed) as the fallback.
+pub fn personal_vars(
+    config: &Config,
+    mut vars: BTreeMap<String, toml::Value>,
+) -> Result<BTreeMap<String, toml::Value>> {
+    let recorded = vars
+        .get("branch_prefix")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned);
+    let prefix = config.branch_prefix_for(recorded.as_deref())?;
+    vars.insert("branch_prefix".to_owned(), toml::Value::from(prefix.value));
+    Ok(vars)
 }
 
 /// The template variables the workspace was rendered with, or for a workspace with no

@@ -103,7 +103,8 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
         &labels,
     )?;
 
-    let renderer = Renderer::new(template.clone(), layers.clone(), template_vars.clone());
+    let worktree_vars = worktree_files::personal_vars(&config, template_vars.clone())?;
+    let renderer = Renderer::new(template.clone(), layers.clone(), worktree_vars);
     let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::DryRun)?;
 
     if args.dry_run {

@@ -27,9 +27,17 @@ pub fn is_authenticated() -> bool {
 }
 
 pub fn login() -> Result<String> {
-    let login = process::output(gh().args(["api", "user", "-q", ".login"]))
-        .context("couldn't get your GitHub login from gh (is it installed and logged in?)")?;
-    Ok(login.trim().to_owned())
+    // Asked once per run: it's a network call, and the branch prefix needs it in several
+    // places of one command.
+    static LOGIN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    LOGIN
+        .get_or_init(|| {
+            process::output(gh().args(["api", "user", "-q", ".login"]))
+                .ok()
+                .map(|login| login.trim().to_owned())
+        })
+        .clone()
+        .context("couldn't get your GitHub login from gh (is it installed and logged in?)")
 }
 
 /// A branch's newest pull request.

@@ -10,7 +10,7 @@ use anyhow::Result;
 use crate::cli::DoctorArgs;
 use crate::commands::status::{self, Network};
 use crate::commands::{external, skill};
-use crate::config::{Config, PlansConfig};
+use crate::config::{Config, PlansConfig, PrefixSource};
 use crate::state::State;
 use crate::template::Template;
 use crate::ui::Check;
@@ -169,26 +169,12 @@ fn settings(report: &mut Report) -> Option<Config> {
         ),
         Err(err) => report.check(Check::Fail, format_args!("default template: {err:#}")),
     }
-    if let Ok(prefix) = env::var("WORKBAY_BRANCH_PREFIX") {
-        report.check(
-            Check::Ok,
-            format_args!("branch prefix '{prefix}' (from WORKBAY_BRANCH_PREFIX)"),
-        );
-    } else if let Some(prefix) = &config.branch_prefix {
-        report.check(
-            Check::Ok,
-            format_args!("branch prefix '{prefix}' (from config)"),
-        );
-    } else if let Ok(login) = github::login() {
-        report.check(
-            Check::Ok,
-            format_args!("branch prefix '{login}' (your GitHub login)"),
-        );
-    } else {
-        report.check(
-            Check::Warn,
-            "no branch prefix: set `branch_prefix` in your config, or log in to gh",
-        );
+    match config.branch_prefix_for(None) {
+        Ok(prefix) if prefix.source == PrefixSource::None => {
+            report.check(Check::Warn, prefix.describe());
+        }
+        Ok(prefix) => report.check(Check::Ok, prefix.describe()),
+        Err(err) => report.check(Check::Fail, format_args!("{err:#}")),
     }
     Some(config)
 }
@@ -246,6 +232,14 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
         );
     }
     procedures(report, root);
+    // The prefix new branches get here: yours, or the one the workspace recorded.
+    if let Some(config) = config
+        && let Ok(recorded) = worktree_files::recorded_prefix(&workspace)
+        && let Ok(prefix) = config.branch_prefix_for(recorded.as_deref())
+        && prefix.source == PrefixSource::Workspace
+    {
+        report.check(Check::Ok, prefix.describe());
+    }
     let missing: Vec<&str> = workspace
         .manifest
         .repos
