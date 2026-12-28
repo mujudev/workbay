@@ -58,6 +58,20 @@ fn resolve(workspace: &Workspace, target: &str) -> Result<PathBuf> {
             workspace.root.join(target),
         ],
     };
+    let mut candidates = candidates;
+    // A bare worktree name, when only one repo has a worktree by that name.
+    if !target.contains('/') {
+        let matches: Vec<PathBuf> = workspace
+            .cloned_repos()
+            .unwrap_or_default()
+            .iter()
+            .map(|repo| workspace.worktrees_dir().join(repo).join(target))
+            .filter(|dir| dir.is_dir())
+            .collect();
+        if let [only] = matches.as_slice() {
+            candidates.push(only.clone());
+        }
+    }
     match candidates.into_iter().find(|dir| dir.is_dir()) {
         // Symlinks are followed: repos/ on another disk is a normal setup, and `wb cd`
         // only prints a path.

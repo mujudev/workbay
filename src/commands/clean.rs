@@ -177,8 +177,7 @@ fn judge(
         safety = Safety::KeepChanges;
     } else if let Some(default) = default_branch
         && let Some(branch) = &worktree.branch
-        && moved_and_pushed(&worktree.path, branch)
-        && git::is_ancestor(&worktree.path, "HEAD", &format!("origin/{default}"))
+        && git::merged_into(&worktree.path, branch, default)
     {
         reasons.push(format!("its branch is merged into {default}"));
     }
@@ -215,20 +214,6 @@ fn merged_with_head(pr: &PullRequest, path: &Path) -> bool {
         return false;
     };
     git::head(path).is_ok_and(|head| head == pr_head) || git::is_ancestor(path, "HEAD", pr_head)
-}
-
-/// Whether the branch was pushed and has moved since it was created. A branch nobody
-/// committed to is also "in" the default branch, but there's nothing merged about it.
-/// "Pushed" is the branch's upstream setting, which outlives the remote branch: GitHub
-/// deletes merged branches, and fetches prune them.
-fn moved_and_pushed(path: &Path, branch: &str) -> bool {
-    if !git::has_push_target(path, branch) {
-        return false;
-    }
-    let (Some(start), Ok(head)) = (git::branch_start(path, branch), git::head(path)) else {
-        return false;
-    };
-    start != head
 }
 
 fn warn_unlogged(workspace: &Workspace, candidate: &Candidate) {

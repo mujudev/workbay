@@ -129,6 +129,9 @@ pub enum Drift {
         worktree: String,
         pull_request: String,
     },
+    /// An open plan's worktree whose branch is merged into the default branch (seen
+    /// offline, from the last fetch).
+    MergedBranch { worktree: String, into: String },
     /// A done or abandoned plan's worktree with commits on no remote.
     UnpushedWork { worktree: String, commits: usize },
     /// An open plan names a worktree that doesn't exist.
@@ -138,6 +141,10 @@ pub enum Drift {
         /// (a fresh clone, say), and `wb worktree new --plan` recreates it.
         #[serde(default)]
         recreatable: bool,
+        /// git still lists it here: its directory was deleted on this machine, so it's
+        /// drift, not a teammate's worktree.
+        #[serde(default)]
+        registered: bool,
     },
     /// The plan file has changes not committed to the workspace.
     UnsavedEdits,
@@ -151,6 +158,7 @@ impl Drift {
             self,
             Self::MissingWorktree {
                 recreatable: true,
+                registered: false,
                 ..
             }
         )
@@ -181,6 +189,10 @@ impl Drift {
                 "{worktree}: pull request {pull_request} is merged, but {file} is still \
                  {status}; finish it with `wb plan done {name}`"
             ),
+            Self::MergedBranch { worktree, into } => format!(
+                "{worktree}: its branch is merged into {into}, but {file} is still {status}; \
+                 finish it with `wb plan done {name}`"
+            ),
             Self::UnpushedWork { worktree, commits } => format!(
                 "{worktree}: {} on no remote, but {file} is {status}; push \
                  them or decide what to keep before removing the worktree",
@@ -189,10 +201,18 @@ impl Drift {
             Self::MissingWorktree {
                 worktree,
                 recreatable: true,
-            } => format!(
-                "{file} names {worktree}, which isn't checked out here; \
-                 `wb worktree new --plan {name}` recreates it"
-            ),
+                registered,
+            } => {
+                let missing = if *registered {
+                    "whose directory is gone"
+                } else {
+                    "which isn't checked out here"
+                };
+                format!(
+                    "{file} names {worktree}, {missing}; `wb worktree new --plan {name}` \
+                     recreates it"
+                )
+            }
             Self::MissingWorktree { worktree, .. } => {
                 format!("{file} names {worktree}, which doesn't exist; fix its `repos:` block")
             }
@@ -515,9 +535,17 @@ fn examine(
     for row in rows {
         if row.missing {
             if plan.is_open() {
+                // Deleted on this machine; recreatable if the plan records it and its branch
+                // is still around.
+                let recreatable = plan.meta.repos.iter().flatten().any(|entry| {
+                    entry.worktree.as_deref().map(|w| w.trim_end_matches('/'))
+                        == Some(row.path.as_str())
+                        && recreatable(workspace, entry).is_ok()
+                });
                 drift.push(Drift::MissingWorktree {
                     worktree: row.path.clone(),
-                    recreatable: false,
+                    recreatable,
+                    registered: true,
                 });
             }
             continue;
@@ -547,6 +575,19 @@ fn examine(
         let Some(default) = default else {
             continue;
         };
+        // Merged without a pull request lookup (offline, or no gh) still shows.
+        if plan.is_open()
+            && !drift.iter().any(
+                |d| matches!(d, Drift::MergedButOpen { worktree, .. } if *worktree == row.path),
+            )
+            && let Some(branch) = row.branch.as_deref()
+            && git::merged_into(&path, branch, default)
+        {
+            drift.push(Drift::MergedBranch {
+                worktree: row.path.clone(),
+                into: default.clone(),
+            });
+        }
         let dates =
             git::commit_dates(&path, &format!("origin/{default}..HEAD")).unwrap_or_default();
         if plan.is_open() {
@@ -575,13 +616,47 @@ fn examine(
             {
                 continue;
             }
+            // Not here, but its branch is merged (its worktree cleaned away after the
+            // merge, say): the plan is what's out of date.
+            if let Some(into) = merged_on_origin(workspace, entry) {
+                drift.push(Drift::MergedBranch {
+                    worktree: worktree.to_owned(),
+                    into,
+                });
+                continue;
+            }
             drift.push(Drift::MissingWorktree {
                 worktree: worktree.to_owned(),
                 recreatable: recreatable(workspace, entry).is_ok(),
+                registered: false,
             });
         }
     }
     (activity, drift)
+}
+
+/// The default branch a plan entry's branch is merged into: every commit of it is in
+/// `origin/<default>` (a fast-forward merge leaves the two equal). Looks at the local
+/// branch, else the remote one, as of the last fetch. Only for a worktree that isn't
+/// here, where there's no worktree left to ask whether the branch ever moved.
+fn merged_on_origin(workspace: &Workspace, entry: &plans::PlanRepo) -> Option<String> {
+    let (repo, branch) = (entry.repo.as_deref()?, entry.branch.as_deref()?);
+    if crate::commands::vars::validate_name("repo", repo).is_err() || branch.contains('<') {
+        return None;
+    }
+    let main = workspace.repo_dir(repo);
+    if !main.join(".git").exists() {
+        return None;
+    }
+    let default = git::default_branch(&main).ok()?;
+    let target = format!("refs/remotes/origin/{default}");
+    let tip = [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+    ]
+    .into_iter()
+    .find(|reference| git::ref_exists(&main, reference))?;
+    (branch != default && git::is_ancestor(&main, &tip, &target)).then_some(default)
 }
 
 /// A recorded worktree that `wb worktree new --plan` can recreate on this machine.

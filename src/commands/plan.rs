@@ -280,8 +280,10 @@ fn set(workspace: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn step(workspace: &Workspace, args: &[String], undo: bool) -> Result<()> {
-    let (query, selector) = match args {
-        [plan, selector] => (Some(plan.as_str()), selector.as_str()),
+    // `[plan] <step>...`: with several arguments, the first is the plan unless it's a
+    // step number (then the plan is this worktree's).
+    let (query, selectors): (Option<&str>, &[String]) = match args {
+        [] => bail!("say which step: `wb plan step [plan] <number or text>`"),
         [selector] => {
             // A plan's name alone is a forgotten step, not text to look for.
             if plans::load_all(&workspace.root)?
@@ -290,15 +292,33 @@ fn step(workspace: &Workspace, args: &[String], undo: bool) -> Result<()> {
             {
                 bail!("say which step: `wb plan step {selector} <number or text>`");
             }
-            (None, selector.as_str())
+            (None, args)
         }
-        _ => bail!("say which step: `wb plan step [plan] <number or text>`"),
+        // Inside a worktree its plan claims, the first argument is a plan only when it
+        // names one outright: `wb plan step parser lexer` there is two steps, not a plan
+        // that happens to contain "parser".
+        [first, rest @ ..] if first.parse::<usize>().is_err() => {
+            let all = plans::load_all(&workspace.root)?;
+            let here = std::env::current_dir()?;
+            let in_claimed_worktree =
+                plan_state::claiming_plan_at(workspace, &all, &here).is_some();
+            if !in_claimed_worktree || all.iter().any(|known| plans::names(known, first)) {
+                (Some(first.as_str()), rest)
+            } else {
+                (None, args)
+            }
+        }
+        _ => (None, args),
     };
     let plan = find_or_here(workspace, query)?;
-    let mut chosen = String::new();
+    let mut chosen = Vec::new();
     edit(workspace, &plan, |text| {
-        let (text, step) = plans::set_step(text, selector, !undo)?;
-        chosen = step;
+        let mut text = text.to_owned();
+        for selector in selectors {
+            let (updated, step) = plans::set_step(&text, selector, !undo)?;
+            text = updated;
+            chosen.push(format!("\"{step}\""));
+        }
         if plans::has_frontmatter(&text) {
             plans::set_field(&text, "updated", &plans::today())
         } else {
@@ -308,7 +328,8 @@ fn step(workspace: &Workspace, args: &[String], undo: bool) -> Result<()> {
     plan_state::record_written(workspace, &plan.file_name);
     let verb = if undo { "unchecked" } else { "checked off" };
     ui::note(format_args!(
-        "{verb} \"{chosen}\" in notes/plans/{}",
+        "{verb} {} in notes/plans/{}",
+        chosen.join(", "),
         plan.file_name
     ));
     Ok(())

@@ -63,6 +63,21 @@ impl Workspace {
         vars::validate_name("repo", repo)?;
         let dir = self.repo_dir(repo);
         if !dir.join(".git").exists() {
+            // Listed but not cloned here: `wb sync` is the fix. Otherwise maybe a typo of a
+            // repo the workspace has, a closer match for a short name.
+            if self.manifest.repo(repo).is_none() {
+                let limit = if repo.chars().count() <= 4 { 1 } else { 2 };
+                let mut known: Vec<String> = self.cloned_repos().unwrap_or_default();
+                known.extend(self.manifest.repos.iter().map(|r| r.name.clone()));
+                let close = known
+                    .into_iter()
+                    .map(|name| (crate::ui::distance(repo, &name), name))
+                    .filter(|(distance, _)| *distance <= limit)
+                    .min();
+                if let Some((_, name)) = close {
+                    bail!("no clone at repos/{repo}; did you mean `{name}`?");
+                }
+            }
             bail!("no clone at repos/{repo} (add it with `wb repo add <url>`, or run `wb sync`)");
         }
         Ok(dir)

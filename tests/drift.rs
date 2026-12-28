@@ -445,3 +445,77 @@ fn status_by_plan_lists_main_clone_edits_and_grammar_fits_the_count() {
                 .and(contains("log it with")),
         );
 }
+
+#[test]
+fn a_merged_branch_on_an_open_plan_is_drift_offline() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Ship it");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "ship", "--plan", "ship-it"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/ship");
+    commit(&env, &worktree, "a.txt", None);
+    env.wb(&root)
+        .args(["plan", "note", "ship-it", "Done"])
+        .assert()
+        .success();
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(&worktree, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(&root.join("repos/app"), &["fetch", "-q"]);
+    save_plans(&env, &root);
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("merged into main").and(contains("wb plan done")));
+}
+
+#[test]
+fn a_merged_worktree_cleaned_away_still_leaves_its_plan_flagged() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Ship it");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "ship", "--plan", "ship-it"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/ship");
+    commit(&env, &worktree, "a.txt", None);
+    env.wb(&root)
+        .args(["plan", "note", "ship-it", "Done"])
+        .assert()
+        .success();
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(&worktree, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(&root.join("repos/app"), &["fetch", "-q"]);
+    save_plans(&env, &root);
+    env.wb(&root)
+        .args(["clean", "--offline"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("merged into main").and(contains("wb plan done")));
+}
+
+#[test]
+fn a_worktree_deleted_by_hand_can_be_recreated() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Keep going");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "keep", "--plan", "keep-going"])
+        .assert()
+        .success();
+    save_plans(&env, &root);
+    fs::remove_dir_all(root.join("worktrees/app/keep")).unwrap();
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .failure()
+        .stdout(contains("wb worktree new --plan").and(contains("fix its `repos:` block").not()));
+}

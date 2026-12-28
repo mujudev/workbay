@@ -1388,3 +1388,58 @@ fn status_keeps_looking_up_prs_when_gh_works_for_them() {
         .stdout(contains("#7"))
         .stderr(contains("isn't logged in").not());
 }
+
+#[test]
+fn names_that_are_almost_right_get_suggestions() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.wb(&root)
+        .args(["worktree", "new", "ap", "x"])
+        .assert()
+        .failure()
+        .stderr(contains("did you mean `app`"));
+    // A bare worktree name is enough for `wb cd` when it's unique.
+    env.wb(&root)
+        .args(["cd", "fix-login"])
+        .assert()
+        .success()
+        .stdout(contains("worktrees/app/fix-login"));
+}
+
+#[test]
+fn repo_add_warns_about_a_local_path() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            env.upstream("app").to_str().unwrap(),
+            "--why",
+            "x",
+        ])
+        .assert()
+        .success()
+        .stderr(contains("a local path"));
+}
+
+#[test]
+fn a_listed_repo_not_cloned_yet_says_sync_not_a_typo() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // `api` is in workbay.toml (a teammate added it) but not cloned here.
+    let manifest = root.join("workbay.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "{}\n[[repo]]\nname = \"apx\"\nurl = \"https://example.com/apx.git\"\n",
+            read(&manifest)
+        ),
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["worktree", "new", "apx", "x"])
+        .assert()
+        .failure()
+        .stderr(contains("wb sync").and(contains("did you mean").not()));
+}

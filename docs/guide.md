@@ -61,7 +61,7 @@ wb plan new "Fix rounding in invoices"
 wb worktree new billing-api fix-rounding --plan fix-rounding
 ```
 
-The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name, the slug after the date (`fix-rounding`), or a unique part of either; inside a worktree a plan claims, `wb plan note`, `show`, and `done` can leave it out. Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it, and marks a draft plan active:
+The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name, the slug after the date (`fix-rounding`), a unique part of either, or the name of a worktree or branch it claims; inside a worktree a plan claims, `wb plan note`, `show`, and `done` can leave it out. Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it, and marks a draft plan active:
 
 ```yaml
 repos:
@@ -98,6 +98,7 @@ Move around with `wb cd`:
 wb cd                           # the workspace root
 wb cd billing-api               # repos/billing-api
 wb cd billing-api/fix-rounding  # worktrees/billing-api/fix-rounding
+wb cd fix-rounding              # the same, when no other repo has a worktree by that name
 ```
 
 ## Write things down
@@ -137,7 +138,7 @@ wb status
 Worktrees no plan claims are listed after the plans, then any drift: places where a plan and git disagree.
 
 - **Unlogged commits:** commits in a plan's worktrees made since its last `wb plan note` (which records each worktree's commit), or, for a log edited by hand, dated after its last entry.
-- **Merged but open:** a merged pull request on a plan that's still open (needs `gh`).
+- **Merged but open:** a plan that's still open, while its worktree's branch is merged: a merged pull request (with `gh`), or, offline, a pushed branch the default branch has (as of the last fetch).
 - **Unpushed work:** a done or abandoned plan whose worktree has commits on no remote.
 - **Missing worktree:** an open plan names a worktree that doesn't exist. One whose branch is here or on the remote (a teammate's, or one a fresh clone hasn't recreated) isn't drift: `wb brief` lists it under "Not checked out on this machine", and `wb worktree new --plan <plan>` recreates it.
 - **Unsaved edits:** plan changes not committed to the workspace, so other sessions and machines don't see them.

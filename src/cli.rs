@@ -105,6 +105,7 @@ const PLAN_STEP_EXAMPLES: &str = "\
 Examples:
   wb plan step fix-login 2            the second step
   wb plan step fix-login \"parser\"     the step whose text contains \"parser\"
+  wb plan step fix-login 2 4          the second and fourth
   wb plan step fix-login 2 --undo     uncheck it
   wb plan step 3                      inside a worktree: its plan";
 
@@ -573,12 +574,12 @@ pub enum PlanCommand {
     /// Check off a step in a plan's Steps section, by number or by its text.
     #[command(
         after_help = PLAN_STEP_EXAMPLES,
-        override_usage = "wb plan step [PLAN] <STEP> [--undo]"
+        override_usage = "wb plan step [PLAN] <STEP>... [--undo]"
     )]
     Step {
-        /// The plan (optional inside its worktree), then the step: its number, counting
+        /// The plan (optional inside its worktree), then the steps: each a number, counting
         /// from 1, or text only it contains.
-        #[arg(value_name = "PLAN | STEP", required = true, num_args = 1..=2)]
+        #[arg(value_name = "PLAN | STEP", required = true, num_args = 1..)]
         args: Vec<String>,
         /// Uncheck it instead.
         #[arg(long)]

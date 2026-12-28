@@ -523,12 +523,12 @@ Examples:
 ```text
 Check off a step in a plan's Steps section, by number or by its text
 
-Usage: wb plan step [PLAN] <STEP> [--undo]
+Usage: wb plan step [PLAN] <STEP>... [--undo]
 
 Arguments:
   <PLAN | STEP>...
-          The plan (optional inside its worktree), then the step: its number, counting from 1, or
-          text only it contains
+          The plan (optional inside its worktree), then the steps: each a number, counting from 1,
+          or text only it contains
 
 Options:
       --undo
@@ -537,6 +537,7 @@ Options:
 Examples:
   wb plan step fix-login 2            the second step
   wb plan step fix-login "parser"     the step whose text contains "parser"
+  wb plan step fix-login 2 4          the second and fourth
   wb plan step fix-login 2 --undo     uncheck it
   wb plan step 3                      inside a worktree: its plan
 ```

@@ -218,7 +218,32 @@ pub fn resolve<'a>(plans: &'a [Plan], query: &str) -> Result<&'a Plan> {
         .iter()
         .filter(|p| stem(p).contains(stem_query))
         .collect();
-    for matches in [exact, slug, partial] {
+    // The worktree or branch a plan claims: `fix-rounding` for a plan titled "Fix the
+    // rounding bug" whose worktree is worktrees/app/fix-rounding.
+    let claimed: Vec<&Plan> = plans
+        .iter()
+        .filter(|p| {
+            p.meta.repos.iter().flatten().any(|entry| {
+                let by_worktree = entry
+                    .worktree
+                    .as_deref()
+                    .and_then(|w| w.trim_end_matches('/').rsplit('/').next())
+                    .is_some_and(|name| name == stem_query);
+                let by_branch = entry.branch.as_deref().is_some_and(|branch| {
+                    branch == stem_query || branch.rsplit('/').next() == Some(stem_query)
+                });
+                by_worktree || by_branch
+            })
+        })
+        .collect();
+    // A done plan on a reused worktree or branch name isn't the one meant, when an open
+    // one claims it too.
+    let claimed = if claimed.iter().any(|p| p.is_open()) {
+        claimed.into_iter().filter(|p| p.is_open()).collect()
+    } else {
+        claimed
+    };
+    for matches in [exact, slug, partial, claimed] {
         match matches.as_slice() {
             [] => {}
             [one] => return Ok(one),

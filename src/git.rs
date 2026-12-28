@@ -362,6 +362,21 @@ pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
     Ok(())
 }
 
+/// Whether a worktree's branch is merged into `origin/<default>`: pushed (its upstream
+/// setting, which outlives the remote branch: GitHub deletes merged branches, and
+/// fetches prune them), moved since it was created (a branch nobody committed to is
+/// also "in" the default branch, but nothing about it was merged), and every commit in
+/// the default branch. As of the last fetch.
+pub fn merged_into(path: &Path, branch: &str, default: &str) -> bool {
+    if !has_push_target(path, branch) {
+        return false;
+    }
+    let (Some(start), Ok(head)) = (branch_start(path, branch), head(path)) else {
+        return false;
+    };
+    start != head && is_ancestor(path, "HEAD", &format!("origin/{default}"))
+}
+
 /// Forgets worktrees whose directories are gone. Best effort.
 pub fn prune_worktrees(main: &Path) {
     let _ = process::output(git(main).args(["worktree", "prune"]));

@@ -71,6 +71,9 @@ fn finding(path: impl Into<String>, message: impl Into<String>) -> Finding {
 fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> usize {
     let mut count = 0;
     let plan_template = plans::template_text(root);
+    // Documents with changes git doesn't have, so other sessions and machines can't see
+    // them. Plans are left to drift (`wb plan check`), which reports them already.
+    let has_git = root.join(".git").exists();
     for (name, doc_type) in types {
         // A symlinked directory is reported with the other files git can see.
         if workspace::reject_symlinks(root, Path::new(&doc_type.dir)).is_err() {
@@ -78,6 +81,13 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
         }
         let Ok(entries) = fs::read_dir(root.join(&doc_type.dir)) else {
             continue;
+        };
+        // Documents with changes git doesn't have, so other sessions and machines can't
+        // see them. Plans are left to drift (`wb plan check`), which reports them already.
+        let uncommitted: Vec<String> = if has_git && name != PLAN {
+            git::changed_paths(root, &doc_type.dir)
+        } else {
+            Vec::new()
         };
         let mut documents: Vec<(String, bool)> = entries
             .filter_map(Result::ok)
@@ -94,80 +104,126 @@ fn typed_documents(root: &Path, types: &Types, findings: &mut Vec<Finding>) -> u
         documents.sort();
         for (file_name, is_symlink) in documents {
             count += 1;
-            let path = format!("{}/{file_name}", doc_type.dir);
-            let gap = |message: String| Finding {
-                path: path.clone(),
-                message,
-                strict: doc_type.strict,
+            let document = Document {
+                name,
+                doc_type,
+                file_name: &file_name,
+                is_symlink,
             };
-            if is_symlink {
-                findings.push(gap("a symlink, which workbay doesn't follow".to_owned()));
-                continue;
-            }
-            let Ok(text) = fs::read_to_string(root.join(&path)) else {
-                findings.push(gap("couldn't be read as UTF-8 text".to_owned()));
-                continue;
-            };
-            let Some(yaml) = plans::frontmatter(&text) else {
-                findings.push(gap(format!(
-                    "no frontmatter: start it with a `---` block, like its scaffold, {}",
-                    doc_type.scaffold()
-                )));
-                continue;
-            };
-            let fields = match serde_saphyr::from_str::<Option<serde_json::Value>>(yaml) {
-                Ok(None) => serde_json::Map::new(),
-                Ok(Some(serde_json::Value::Object(fields))) => fields,
-                Ok(Some(_)) => {
-                    findings.push(gap(
-                        "its frontmatter isn't a set of `key: value` fields".to_owned()
-                    ));
-                    continue;
-                }
-                Err(err) => {
-                    findings.push(gap(format!("invalid YAML frontmatter: {err}")));
-                    continue;
-                }
-            };
-            // Valid YAML can still not fit the plan format (`repos: api`), and then the
-            // plan's claims on worktrees are lost.
-            if name == PLAN {
-                let parsed = plans::parse(file_name.clone(), &text);
-                if let Some(problem) = parsed.problem {
-                    findings.push(gap(problem));
-                    continue;
-                }
-                // Work has started, so the scaffold's text is a gap, not a draft.
-                if matches!(parsed.status(), "active" | "blocked") {
-                    let sections = plans::placeholder_sections(&text, &plan_template);
-                    if !sections.is_empty() {
-                        findings.push(finding(
-                            &path,
-                            placeholder_message(parsed.status(), &sections, &path),
-                        ));
-                    }
-                }
-            }
-            if let Some(declared) = fields.get("type").and_then(serde_json::Value::as_str)
-                && declared != name
-            {
-                findings.push(gap(format!(
-                    "`type: {declared}`, but it's in {}/, where documents are of type {name}",
-                    doc_type.dir
-                )));
-            }
-            for field in &doc_type.required {
-                match fields.get(field) {
-                    None => findings.push(gap(format!("no `{field}` in its frontmatter"))),
-                    Some(value) if is_empty(value) => {
-                        findings.push(gap(format!("`{field}` is empty")));
-                    }
-                    Some(_) => {}
-                }
-            }
+            check_document(root, &document, &uncommitted, &plan_template, findings);
         }
     }
     count
+}
+
+/// One document in a type's directory.
+struct Document<'a> {
+    name: &'a str,
+    doc_type: &'a crate::doc_types::DocType,
+    file_name: &'a str,
+    is_symlink: bool,
+}
+
+/// The checks for one typed document: frontmatter, its type, required fields, and (for a
+/// plan) the plan format and leftover template text.
+fn check_document(
+    root: &Path,
+    document: &Document<'_>,
+    uncommitted: &[String],
+    plan_template: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let Document {
+        name,
+        doc_type,
+        file_name,
+        is_symlink,
+    } = *document;
+    let path = format!("{}/{file_name}", doc_type.dir.trim_end_matches('/'));
+    let gap = |message: String| Finding {
+        path: path.clone(),
+        message,
+        strict: doc_type.strict,
+    };
+    if is_symlink {
+        findings.push(gap("a symlink, which workbay doesn't follow".to_owned()));
+        return;
+    }
+    if uncommitted.contains(&path) {
+        let area = if path.starts_with("notes/") {
+            "notes"
+        } else {
+            "docs"
+        };
+        findings.push(finding(
+            &path,
+            format!(
+                "not committed, so other sessions don't see it: `{}`",
+                plans::commit_command(&path, area, file_name.trim_end_matches(".md"))
+            ),
+        ));
+    }
+    let Ok(text) = fs::read_to_string(root.join(&path)) else {
+        findings.push(gap("couldn't be read as UTF-8 text".to_owned()));
+        return;
+    };
+    let Some(yaml) = plans::frontmatter(&text) else {
+        findings.push(gap(format!(
+            "no frontmatter: start it with a `---` block, like its scaffold, {}",
+            doc_type.scaffold()
+        )));
+        return;
+    };
+    let fields = match serde_saphyr::from_str::<Option<serde_json::Value>>(yaml) {
+        Ok(None) => serde_json::Map::new(),
+        Ok(Some(serde_json::Value::Object(fields))) => fields,
+        Ok(Some(_)) => {
+            findings.push(gap(
+                "its frontmatter isn't a set of `key: value` fields".to_owned()
+            ));
+            return;
+        }
+        Err(err) => {
+            findings.push(gap(format!("invalid YAML frontmatter: {err}")));
+            return;
+        }
+    };
+    // Valid YAML can still not fit the plan format (`repos: api`), and then the
+    // plan's claims on worktrees are lost.
+    if name == PLAN {
+        let parsed = plans::parse(file_name.to_owned(), &text);
+        if let Some(problem) = parsed.problem {
+            findings.push(gap(problem));
+            return;
+        }
+        // Work has started, so the scaffold's text is a gap, not a draft.
+        if matches!(parsed.status(), "active" | "blocked") {
+            let sections = plans::placeholder_sections(&text, plan_template);
+            if !sections.is_empty() {
+                findings.push(finding(
+                    &path,
+                    placeholder_message(parsed.status(), &sections, &path),
+                ));
+            }
+        }
+    }
+    if let Some(declared) = fields.get("type").and_then(serde_json::Value::as_str)
+        && declared != name
+    {
+        findings.push(gap(format!(
+            "`type: {declared}`, but it's in {}/, where documents are of type {name}",
+            doc_type.dir
+        )));
+    }
+    for field in &doc_type.required {
+        match fields.get(field) {
+            None => findings.push(gap(format!("no `{field}` in its frontmatter"))),
+            Some(value) if is_empty(value) => {
+                findings.push(gap(format!("`{field}` is empty")));
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 /// The message for an active plan that still has the scaffold's text.

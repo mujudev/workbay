@@ -791,3 +791,110 @@ fn step_numbers_match_what_show_prints() {
         .success()
         .stderr(contains("checked off \"Done later\""));
 }
+
+#[test]
+fn a_plan_can_be_named_by_the_worktree_it_claims() {
+    let env = Env::new();
+    let (root, _) = workspace_with_plan(&env, "Fix the rounding bug in invoice totals");
+    env.wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "app",
+            "fix-rounding",
+            "--plan",
+            "rounding",
+        ])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "show", "fix-rounding"])
+        .assert()
+        .success()
+        .stdout(contains("# Fix the rounding bug in invoice totals"));
+}
+
+#[test]
+fn plan_step_checks_off_several_steps() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let text = read(&plan).replace("- [ ] First step", "- [ ] One\n- [ ] Two\n- [ ] Three");
+    fs::write(&plan, text).unwrap();
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "1", "3"])
+        .assert()
+        .success();
+    assert!(
+        read(&plan).contains("- [x] One\n- [ ] Two\n- [x] Three"),
+        "{}",
+        read(&plan)
+    );
+}
+
+#[test]
+fn several_text_steps_in_a_worktree_stay_in_its_plan() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let text = read(&plan).replace(
+        "- [ ] First step",
+        "- [ ] Fix the parser\n- [ ] Fix the lexer",
+    );
+    fs::write(&plan, text).unwrap();
+    new_plan(&env, &root, "Rewrite parser");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    env.wb(&root.join("worktrees/app/fix"))
+        .args(["plan", "step", "parser", "lexer"])
+        .assert()
+        .success();
+    assert!(
+        read(&plan).contains("- [x] Fix the parser\n- [x] Fix the lexer"),
+        "{}",
+        read(&plan)
+    );
+}
+
+#[test]
+fn naming_a_plan_by_its_worktree_prefers_open_plans() {
+    let env = Env::new();
+    let (root, _) = workspace_with_plan(&env, "Old rounding work");
+    env.wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "app",
+            "fix-rounding",
+            "--plan",
+            "old-rounding",
+        ])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "done", "old-rounding"])
+        .assert()
+        .success();
+    new_plan(&env, &root, "New rounding work");
+    let new = fs::read_dir(root.join("notes/plans"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("new-rounding-work.md"))
+        .unwrap();
+    fs::write(
+        &new,
+        read(&new)
+            .replace("repo: <repo>", "repo: app")
+            .replace("branch: <branch>", "branch: tester/fix-rounding")
+            .replace(
+                "worktree: worktrees/<repo>/<topic>",
+                "worktree: worktrees/app/fix-rounding",
+            ),
+    )
+    .unwrap();
+    env.wb(&root)
+        .args(["plan", "show", "fix-rounding"])
+        .assert()
+        .success()
+        .stdout(contains("# New rounding work"));
+}

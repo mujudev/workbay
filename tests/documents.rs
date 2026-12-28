@@ -630,6 +630,8 @@ fn doctor_checks_typed_documents() {
     assert!(report.contains("0 typed documents"), "{report}");
 
     new_doc(&env, &root, &["decision", "Use Postgres"]);
+    env.git(&root, &["add", "notes/decisions"]);
+    env.git(&root, &["commit", "-qm", "notes: decision"]);
     new_doc(&env, &root, &["runbook", "Rotate keys"]);
     fs::write(root.join("notes/research/loose.md"), "# Loose notes\n").unwrap();
     fs::write(
@@ -995,4 +997,35 @@ fn plan_show_marks_worktrees_that_arent_here() {
         .assert()
         .success()
         .stdout(contains("worktrees/app/fix (not here)"));
+}
+
+#[test]
+fn doctor_flags_documents_not_committed() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    new_doc(&env, &root, &["decision", "Use Postgres"]);
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("notes/decisions/0001-use-postgres.md: not committed"),
+        "{report}"
+    );
+}
+
+#[test]
+fn uncommitted_documents_are_flagged_wherever_their_type_lives() {
+    let env = Env::new();
+    let root = workspace_from(
+        &env,
+        "extends = \"default\"\n[types.adr]\ndir = \"docs/adr\"\nfile_name = \"{number}-{slug}\"\n",
+        &[(
+            "files/docs/adr/TEMPLATE.md",
+            "---\ntype: adr\n---\n\n# Title\n",
+        )],
+    );
+    new_doc(&env, &root, &["adr", "Use Postgres"]);
+    let report = doctor(&env, &root, &[], true);
+    assert!(
+        report.contains("docs/adr/0001-use-postgres.md: not committed"),
+        "{report}"
+    );
 }

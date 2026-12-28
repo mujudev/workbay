@@ -34,8 +34,9 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     let dest = workspace.repo_dir(&name);
     // Store local paths absolute, so `wb sync` works from anywhere.
     let given = url;
+    let local = Path::new(url).exists();
     let url = match fs::canonicalize(url) {
-        Ok(path) if Path::new(url).exists() => path.display().to_string(),
+        Ok(path) if local => path.display().to_string(),
         _ => url.to_owned(),
     };
     // Adding a repo that's already in the workspace updates its reason, and clones it if
@@ -91,7 +92,7 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
         &workspace.manifest_path(),
         &Repo {
             name: name.clone(),
-            url,
+            url: url.clone(),
             default_branch: default_branch.clone(),
             why: why.clone(),
         },
@@ -99,6 +100,12 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     ui::note(format_args!(
         "cloned {name} (default branch: {default_branch}) and added it to workbay.toml"
     ));
+    if local {
+        ui::warn(format_args!(
+            "workbay.toml records {name}'s URL as a local path, {url}; teammates who clone the \
+             workspace won't have it, so prefer the repo's shared URL"
+        ));
+    }
     ui::note(format_args!(
         "commit it: `{}`",
         plans::commit_command(

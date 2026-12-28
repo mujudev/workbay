@@ -31,7 +31,7 @@ Commands work from anywhere inside the workspace, or from elsewhere with `wb -C 
 
 To join an existing workspace: `git clone` the workspace repo, then `wb sync` (clones its repos), `wb brief`, and `wb worktree new --plan <plan>` to recreate a plan's worktrees. Later `wb sync` runs also pull teammates' workspace commits.
 
-A plan argument is its file name, the slug after the date (`fix-login`), or a unique part of either. Inside a worktree a plan claims, `wb plan note "<text>"`, `wb plan show`, and `wb plan done` default to that plan.
+A plan argument is its file name, the slug after the date (`fix-login`), a unique part of either, or the name of a worktree or branch it claims. Inside a worktree a plan claims, `wb plan note "<text>"`, `wb plan show`, and `wb plan done` default to that plan.
 
 ## Other commands
 
