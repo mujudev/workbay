@@ -182,11 +182,18 @@ fn record_in_plan(
     relative: &str,
 ) {
     let mut added = false;
+    // Starting work on a draft plan makes it active. Other statuses are the plan's own.
+    let activate = found.meta.status.as_deref() == Some("draft");
     let result = plan::edit(workspace, found, |text| {
         let Some(text) = plans::add_repo(text, repo, branch, relative)? else {
             return Ok(text.to_owned());
         };
         added = true;
+        let text = if activate {
+            plans::set_field(&text, "status", "active")?
+        } else {
+            text
+        };
         plans::set_field(&text, "updated", &plans::today())
     });
     let name = &found.file_name;
@@ -197,7 +204,13 @@ fn record_in_plan(
             // plan was created, which the dates alone can't tell apart from its first log
             // entry.
             plan_state::record_claimed(workspace, found, repo, &workspace.root.join(relative));
-            ui::note(format_args!("recorded it in notes/plans/{name}"));
+            if activate {
+                ui::note(format_args!(
+                    "recorded it in notes/plans/{name}, and marked it active (it was a draft)"
+                ));
+            } else {
+                ui::note(format_args!("recorded it in notes/plans/{name}"));
+            }
             ui::note(format_args!(
                 "log progress with `wb plan note {} \"<what happened, what's next>\"`",
                 name.trim_end_matches(".md")

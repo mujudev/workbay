@@ -230,7 +230,64 @@ pub fn resolve<'a>(plans: &'a [Plan], query: &str) -> Result<&'a Plan> {
             }
         }
     }
-    bail!("no plan matches '{query}' in notes/plans/ (see `wb plan ls --all`)")
+    match closest(plans, stem_query) {
+        Some(close) => {
+            bail!(
+                "no plan matches '{query}' in notes/plans/; did you mean `{close}`? (see `wb plan ls --all`)"
+            )
+        }
+        None => bail!("no plan matches '{query}' in notes/plans/ (see `wb plan ls --all`)"),
+    }
+}
+
+/// The plan name closest to a mistyped `query`, as the slug after the date: within a few
+/// edits, scaled to the name's length.
+fn closest(plans: &[Plan], query: &str) -> Option<String> {
+    plans
+        .iter()
+        .map(|plan| {
+            let stem = plan.file_name.trim_end_matches(".md");
+            let slug = slug_after_date(stem);
+            (distance(query, slug), slug.to_owned())
+        })
+        .filter(|(distance, slug)| *distance <= (slug.len() / 4).max(2))
+        .min()
+        .map(|(_, slug)| slug)
+        .filter(|slug| is_plain_name(slug))
+}
+
+/// The part of a plan's file stem after its `YYYY-MM-DD-` date, or the whole stem.
+pub fn slug_after_date(stem: &str) -> &str {
+    let dated = stem.get(..10).is_some_and(is_date) && stem.get(10..11) == Some("-");
+    if dated { &stem[11..] } else { stem }
+}
+
+/// Whether `query` names `plan` by its whole name or the slug after the date: not by
+/// a part of it.
+pub fn names(plan: &Plan, query: &str) -> bool {
+    let stem = plan.file_name.trim_end_matches(".md");
+    let query = query.trim().trim_end_matches(".md");
+    stem == query || slug_after_date(stem) == query
+}
+
+/// Levenshtein distance between `a` and `b`.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let current = row[j + 1];
+            row[j + 1] = if ca == *cb {
+                previous
+            } else {
+                1 + previous.min(row[j]).min(row[j + 1])
+            };
+            previous = current;
+        }
+    }
+    row[b.len()]
 }
 
 /// Today's date as YYYY-MM-DD, in local time.
@@ -987,6 +1044,18 @@ Body.
         assert!(format!("{:#}", name("fix-log").unwrap_err()).contains("matches 2 plans"));
         assert!(format!("{:#}", name("nope").unwrap_err()).contains("no plan matches"));
         assert!(name("../etc").is_err());
+    }
+
+    #[test]
+    fn suggestions_survive_odd_file_names() {
+        let mut odd = plan(PLAN);
+        odd.file_name = "2026-12-2é-x.md".to_owned();
+        let mut good = plan(PLAN);
+        good.file_name = "2026-01-02-fix-login.md".to_owned();
+        let plans = vec![odd, good];
+        let err = format!("{:#}", resolve(&plans, "fix-logn").unwrap_err());
+        assert!(err.contains("did you mean `fix-login`"), "{err}");
+        assert!(resolve(&plans, "zzz").is_err());
     }
 
     #[test]

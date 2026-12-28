@@ -61,7 +61,7 @@ wb plan new "Fix rounding in invoices"
 wb worktree new billing-api fix-rounding --plan fix-rounding
 ```
 
-The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name or the slug after the date (`fix-rounding`). Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it:
+The plan is a Markdown file in `notes/plans/`, dated and named after the title. It holds the goal, the steps, and a progress log, so that a later session, or another agent, can pick up the work cold. Commands that take a plan accept its file name, the slug after the date (`fix-rounding`), or a unique part of either; inside a worktree a plan claims, `wb plan note`, `show`, and `done` can leave it out. Its frontmatter has a `repos:` block listing each worktree the task uses; `--plan` adds the new worktree to it, and marks a draft plan active:
 
 ```yaml
 repos:

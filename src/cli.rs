@@ -81,6 +81,7 @@ const PLAN_NOTE_EXAMPLES: &str = "\
 Examples:
   wb plan note fix-login \"Parser handles empty input; next: wire it into the API\"
   wb plan note fix-login \"Blocked on the schema review\" --author claude
+  wb plan note \"Tests pass; next: docs\"     inside a worktree: its plan
 
 The author comes from --author, then WORKBAY_AUTHOR, then git's user.name.";
 
@@ -440,8 +441,8 @@ pub struct WorktreeNewArgs {
     #[arg(long)]
     pub no_install: bool,
 
-    /// Record the worktree in this plan's `repos:` block (a file name or the slug after the
-    /// date).
+    /// Record the worktree in this plan's `repos:` block (a file name, the slug after the
+    /// date, or a unique part of either), and mark a draft plan active.
     #[arg(long, value_name = "PLAN")]
     pub plan: Option<String>,
 }
@@ -499,8 +500,9 @@ pub enum PlanCommand {
     /// Show a plan: status, worktrees, open steps, and the latest progress log entries.
     #[command(after_help = PLAN_SHOW_EXAMPLES)]
     Show {
-        /// The plan: a file name, or the slug after the date.
-        plan: String,
+        /// The plan: a file name, the slug after the date, or a unique part of either.
+        /// Inside a worktree a plan claims, that plan.
+        plan: Option<String>,
         /// How many log entries to show.
         #[arg(long, value_name = "N", default_value_t = 5)]
         log: usize,
@@ -509,12 +511,18 @@ pub enum PlanCommand {
         json: bool,
     },
     /// Append an entry to a plan's progress log, and set its `updated` date.
-    #[command(after_help = PLAN_NOTE_EXAMPLES)]
+    #[command(
+        after_help = PLAN_NOTE_EXAMPLES,
+        override_usage = "wb plan note [PLAN] <MESSAGE> [--author <AUTHOR>]"
+    )]
     Note {
-        /// The plan: a file name, or the slug after the date.
+        /// The plan: a file name, the slug after the date, or a unique part of either.
+        /// Inside a worktree a plan claims, leave it out to mean that plan.
+        #[arg(value_name = "PLAN")]
         plan: String,
         /// What happened, and what's next.
-        message: String,
+        #[arg(value_name = "MESSAGE")]
+        message: Option<String>,
         /// Who's writing: a person, or the agent's name.
         #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
         author: Option<String>,
@@ -525,8 +533,9 @@ pub enum PlanCommand {
     /// remove its finished worktrees with `wb clean`.
     #[command(after_help = PLAN_DONE_EXAMPLES)]
     Done {
-        /// The plan: a file name, or the slug after the date.
-        plan: String,
+        /// The plan: a file name, the slug after the date, or a unique part of either.
+        /// Inside a worktree a plan claims, that plan.
+        plan: Option<String>,
         /// Mark it abandoned instead of done.
         #[arg(long)]
         abandoned: bool,

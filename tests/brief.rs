@@ -39,7 +39,7 @@ fn brief_in_a_worktree_focuses_on_the_plan_that_owns_it() {
     for expected in [
         "## Worktree snapshot: worktrees/app/fix-login (from `wb brief` at session start)",
         &format!("Workspace demo at {}", root.display()),
-        &format!("notes/plans/{stem}.md [draft"),
+        &format!("notes/plans/{stem}.md [active"),
         "Fix login",
         "- [ ] First step",
         "(claude): Found the bug",

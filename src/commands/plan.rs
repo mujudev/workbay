@@ -29,12 +29,25 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
     let result = match command {
         PlanCommand::New { title, task } => new(&workspace, title, task.as_deref()),
         PlanCommand::List { all, json } => list(&workspace, *all, *json),
-        PlanCommand::Show { plan, log, json } => show(&workspace, plan, *log, *json),
+        PlanCommand::Show { plan, log, json } => show(&workspace, plan.as_deref(), *log, *json),
+        // With one argument, it's the message, and the plan is the one this worktree has.
         PlanCommand::Note {
             plan,
             message,
             author,
-        } => note(&workspace, plan, message, author.as_deref()),
+        } => match message {
+            Some(message) => note(&workspace, Some(plan), message, author.as_deref()),
+            // A plan's name alone is a forgotten message, not a one-word entry.
+            None if plans::load_all(&workspace.root)?
+                .iter()
+                .any(|known| plans::names(known, plan)) =>
+            {
+                bail!(
+                    "the log entry is missing: `wb plan note {plan} \"<what happened; what's next>\"`"
+                )
+            }
+            None => note(&workspace, None, plan, author.as_deref()),
+        },
         PlanCommand::Done {
             plan,
             abandoned,
@@ -42,7 +55,7 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
             author,
         } => done(
             &workspace,
-            plan,
+            plan.as_deref(),
             *abandoned,
             note.as_deref(),
             author.as_deref(),
@@ -55,6 +68,25 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
 /// `wb plan new` is `wb new plan`.
 fn new(workspace: &Workspace, title: &str, task: Option<&str>) -> Result<()> {
     new::create(workspace, doc_types::PLAN, title, task).map(|_| ())
+}
+
+/// The plan `query` names, or with none, the plan that claims the worktree wb runs in.
+fn find_or_here(workspace: &Workspace, query: Option<&str>) -> Result<Plan> {
+    if let Some(query) = query {
+        return find(workspace, query);
+    }
+    let all = plans::load_all(&workspace.root)?;
+    let here = std::env::current_dir()?;
+    let Some(plan) = plan_state::claiming_plan_at(workspace, &all, &here) else {
+        bail!(
+            "say which plan (`wb plan ls` lists them): this directory isn't in a worktree a plan claims"
+        );
+    };
+    workspace::reject_symlinks(
+        &workspace.root,
+        Path::new(&format!("notes/plans/{}", plan.file_name)),
+    )?;
+    Ok(plan.clone())
 }
 
 /// The plan `query` names, among the workspace's plans.
@@ -155,11 +187,16 @@ fn author(workspace: &Workspace, given: Option<&str>) -> Option<String> {
         .or_else(|| git::user_name(&workspace.root).and_then(|name| plans::clean_author(&name)))
 }
 
-fn note(workspace: &Workspace, query: &str, message: &str, given: Option<&str>) -> Result<()> {
+fn note(
+    workspace: &Workspace,
+    query: Option<&str>,
+    message: &str,
+    given: Option<&str>,
+) -> Result<()> {
     if message.trim().is_empty() {
         bail!("the log entry is empty; say what happened and what's next");
     }
-    let plan = find(workspace, query)?;
+    let plan = find_or_here(workspace, query)?;
     let entry = LogEntry {
         date: plans::today(),
         author: author(workspace, given),
@@ -181,12 +218,12 @@ fn note(workspace: &Workspace, query: &str, message: &str, given: Option<&str>) 
 
 fn done(
     workspace: &Workspace,
-    query: &str,
+    query: Option<&str>,
     abandoned: bool,
     message: Option<&str>,
     given: Option<&str>,
 ) -> Result<()> {
-    let plan = find(workspace, query)?;
+    let plan = find_or_here(workspace, query)?;
     let status = if abandoned { "abandoned" } else { "done" };
     if plan.status() == status {
         ui::note(format_args!(
@@ -419,8 +456,8 @@ struct Shown<'a> {
     problem: Option<&'a str>,
 }
 
-fn show(workspace: &Workspace, query: &str, log: usize, json: bool) -> Result<()> {
-    let plan = find(workspace, query)?;
+fn show(workspace: &Workspace, query: Option<&str>, log: usize, json: bool) -> Result<()> {
+    let plan = find_or_here(workspace, query)?;
     let path = format!("notes/plans/{}", plan.file_name);
     if json {
         let shown = Shown {

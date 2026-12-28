@@ -304,7 +304,8 @@ Options:
           Don't run or suggest the install command
 
       --plan <PLAN>
-          Record the worktree in this plan's `repos:` block (a file name or the slug after the date)
+          Record the worktree in this plan's `repos:` block (a file name, the slug after the date,
+          or a unique part of either), and mark a draft plan active
 
 Examples:
   wb worktree new api fix-login           a new branch <prefix>/fix-login
@@ -434,11 +435,12 @@ Options:
 ```text
 Show a plan: status, worktrees, open steps, and the latest progress log entries
 
-Usage: wb plan show [OPTIONS] <PLAN>
+Usage: wb plan show [OPTIONS] [PLAN]
 
 Arguments:
-  <PLAN>
-          The plan: a file name, or the slug after the date
+  [PLAN]
+          The plan: a file name, the slug after the date, or a unique part of either. Inside a
+          worktree a plan claims, that plan
 
 Options:
       --log <N>
@@ -459,13 +461,14 @@ Examples:
 ```text
 Append an entry to a plan's progress log, and set its `updated` date
 
-Usage: wb plan note [OPTIONS] <PLAN> <MESSAGE>
+Usage: wb plan note [PLAN] <MESSAGE> [--author <AUTHOR>]
 
 Arguments:
   <PLAN>
-          The plan: a file name, or the slug after the date
+          The plan: a file name, the slug after the date, or a unique part of either. Inside a
+          worktree a plan claims, leave it out to mean that plan
 
-  <MESSAGE>
+  [MESSAGE]
           What happened, and what's next
 
 Options:
@@ -475,6 +478,7 @@ Options:
 Examples:
   wb plan note fix-login "Parser handles empty input; next: wire it into the API"
   wb plan note fix-login "Blocked on the schema review" --author claude
+  wb plan note "Tests pass; next: docs"     inside a worktree: its plan
 
 The author comes from --author, then WORKBAY_AUTHOR, then git's user.name.
 ```
@@ -487,11 +491,12 @@ Mark a plan done (or abandoned), log it, and set its `updated` date.
 Runs your `post_plan_done` hooks afterwards. Fill in the plan's Outcome section, and remove its
 finished worktrees with `wb clean`.
 
-Usage: wb plan done [OPTIONS] <PLAN>
+Usage: wb plan done [OPTIONS] [PLAN]
 
 Arguments:
-  <PLAN>
-          The plan: a file name, or the slug after the date
+  [PLAN]
+          The plan: a file name, the slug after the date, or a unique part of either. Inside a
+          worktree a plan claims, that plan
 
 Options:
       --abandoned

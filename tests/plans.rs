@@ -178,7 +178,7 @@ fn worktree_new_records_the_worktree_in_its_plan() {
         rows[1]["plan"]
             .as_str()
             .unwrap()
-            .ends_with("fix-login.md (draft)"),
+            .ends_with("fix-login.md (active)"),
         "{rows}"
     );
 
@@ -484,4 +484,114 @@ fn plans_and_the_template_are_never_read_through_symlinks() {
         .assert()
         .failure()
         .stderr(contains("symlink"));
+}
+
+#[test]
+fn inside_a_worktree_the_plan_argument_is_optional() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/fix-login");
+    env.wb(&worktree)
+        .args(["plan", "note", "Found the bug; next: a test"])
+        .assert()
+        .success()
+        .stderr(contains("fix-login.md"));
+    assert!(read(&plan).contains("Found the bug; next: a test"));
+    env.wb(&worktree)
+        .args(["plan", "show"])
+        .assert()
+        .success()
+        .stdout(contains("# Fix login"));
+    // Outside a worktree a plan claims, it says what to do.
+    env.wb(&root)
+        .args(["plan", "note", "Where does this go?"])
+        .assert()
+        .failure()
+        .stderr(contains("say which plan"));
+}
+
+#[test]
+fn a_mistyped_plan_name_gets_a_suggestion() {
+    let env = Env::new();
+    let (root, _) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args(["plan", "show", "fix-logn"])
+        .assert()
+        .failure()
+        .stderr(contains("did you mean `fix-login`"));
+}
+
+#[test]
+fn starting_a_task_says_the_next_step_and_marks_the_plan_active() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["plan", "new", "Fix login"])
+        .assert()
+        .success()
+        .stderr(contains("wb worktree new app <topic> --plan fix-login"));
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", "fix-login"])
+        .assert()
+        .success()
+        .stderr(contains("marked it active"));
+    env.wb(&root)
+        .args(["plan", "show", "fix-login"])
+        .assert()
+        .success()
+        .stdout(contains("status: active"));
+    // Only drafts: a blocked plan stays blocked.
+    let blocked = new_plan(&env, &root, "Blocked one");
+    let text = read(&blocked).replacen("status: draft", "status: blocked", 1);
+    fs::write(&blocked, text).unwrap();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "other", "--plan", "blocked-one"])
+        .assert()
+        .success()
+        .stderr(contains("marked it active").not());
+    assert!(read(&blocked).contains("status: blocked"));
+}
+
+#[test]
+fn a_plan_name_without_a_message_is_an_error() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let before = read(&plan);
+    env.wb(&root.join("worktrees/app/fix-login"))
+        .args(["plan", "note", "fix-login"])
+        .assert()
+        .failure()
+        .stderr(contains("the log entry is missing"));
+    assert_eq!(read(&plan), before);
+}
+
+#[test]
+fn the_suggested_plan_name_is_unambiguous() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Urgent fix login");
+    let output = env
+        .wb(&root)
+        .args(["plan", "new", "Fix login"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let suggested = stderr
+        .lines()
+        .find_map(|line| line.split("--plan ").nth(1))
+        .unwrap()
+        .trim_end_matches('`')
+        .to_owned();
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix-login", "--plan", &suggested])
+        .assert()
+        .success();
 }

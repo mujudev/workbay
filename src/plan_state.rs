@@ -179,6 +179,31 @@ pub fn describe_unclaimed(row: &Row) -> String {
 }
 
 /// The worktree under `worktrees/` that `dir` is in, if any.
+/// The plan that claims the worktree `dir` is in (anywhere inside it), found from the
+/// path alone: `worktrees/<repo>/<slug>` and its branch.
+pub fn claiming_plan_at<'a>(
+    workspace: &Workspace,
+    plans: &'a [Plan],
+    dir: &Path,
+) -> Option<&'a Plan> {
+    let dir = dir.canonicalize().ok()?;
+    let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
+    let mut parts = dir.strip_prefix(&worktrees).ok()?.components();
+    let repo = parts.next()?.as_os_str().to_str()?;
+    let slug = parts.next()?.as_os_str().to_str()?;
+    let path = worktrees.join(repo).join(slug);
+    if !path.join(".git").exists() {
+        return None;
+    }
+    let branch = git::current_branch(&path).ok().flatten();
+    plans::claiming_plan(
+        plans,
+        repo,
+        &format!("worktrees/{repo}/{slug}"),
+        branch.as_deref(),
+    )
+}
+
 pub fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {
     let dir = dir.canonicalize().ok()?;
     let worktrees = workspace.worktrees_dir().canonicalize().ok()?;

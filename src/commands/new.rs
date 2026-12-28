@@ -83,8 +83,36 @@ pub fn create(
     file.write_all(text.as_bytes())
         .with_context(|| format!("couldn't write {relative}"))?;
     ui::note(format_args!("created {relative}"));
+    if type_name == doc_types::PLAN {
+        suggest_worktree(workspace, &file_name);
+    }
     println!("{}", path.display());
     Ok(relative)
+}
+
+/// The step after a new plan: a worktree that it claims. The plan is named by the slug
+/// after the date, and the repo when there's only one.
+fn suggest_worktree(workspace: &Workspace, file_name: &str) {
+    let stem = file_name.trim_end_matches(".md");
+    // The short slug only when it names this plan alone; else the whole name.
+    let all = plans::load_all(&workspace.root).unwrap_or_default();
+    let short = plans::slug_after_date(stem);
+    let slug = if plans::resolve(&all, short).is_ok_and(|plan| plan.file_name == file_name) {
+        short
+    } else {
+        stem
+    };
+    if !plans::is_plain_name(slug) {
+        return;
+    }
+    let repos = workspace.cloned_repos().unwrap_or_default();
+    let repo = match repos.as_slice() {
+        [only] => only.clone(),
+        _ => "<repo>".to_owned(),
+    };
+    ui::note(format_args!(
+        "next: start it in a worktree with `wb worktree new {repo} <topic> --plan {slug}`"
+    ));
 }
 
 /// The workspace's scaffold for the type. Plans fall back to a built-in one, so

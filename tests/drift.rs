@@ -84,7 +84,7 @@ fn status_by_plan_lists_each_plans_drift() {
         .args(["worktree", "new", "app", "stray"])
         .assert()
         .success();
-    set(&plans[2], "status: draft", "status: done");
+    set(&plans[2], "status: active", "status: done");
     set(
         &plans[3],
         "worktree: worktrees/<repo>/<topic>",
