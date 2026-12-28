@@ -13,6 +13,12 @@ use crate::workspace::{self, Workspace};
 
 pub const LOGGED: &str = "logged";
 pub const REMINDED: &str = "reminded";
+/// Per plan file: the contents (a hash) the last reminder about its uncommitted edits
+/// was about.
+pub const UNSAVED: &str = "unsaved";
+/// Per plan file: the contents (a hash) this worktree's own `wb plan` command last wrote,
+/// so the reminder is only about edits this session made.
+pub const WRITTEN: &str = "written";
 /// The branch `wb worktree new` created for a worktree (not one that already existed).
 pub const CREATED: &str = "created";
 
@@ -23,6 +29,42 @@ pub fn get(workspace: &Workspace, repo: &str, name: &str, path: &Path) -> Option
     text.lines()
         .find_map(|line| line.strip_prefix(&key)?.strip_prefix('\t'))
         .map(str::to_owned)
+}
+
+/// One entry of a record that holds `key=value` pairs separated by spaces (keys are plain
+/// file names; values plain words).
+pub fn get_entry(
+    workspace: &Workspace,
+    repo: &str,
+    name: &str,
+    path: &Path,
+    key: &str,
+) -> Option<String> {
+    get(workspace, repo, name, path)?
+        .split(' ')
+        .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('=').map(str::to_owned))
+}
+
+/// Sets one entry of a `key=value` record, keeping the others.
+pub fn set_entry(
+    workspace: &Workspace,
+    repo: &str,
+    name: &str,
+    path: &Path,
+    key: &str,
+    value: &str,
+) -> Result<()> {
+    if key.contains([' ', '=']) || value.contains([' ', '=']) {
+        bail!("record entries can't hold spaces or '='");
+    }
+    let mut pairs: Vec<String> = get(workspace, repo, name, path)
+        .unwrap_or_default()
+        .split(' ')
+        .filter(|pair| !pair.is_empty() && pair.split_once('=').is_none_or(|(k, _)| k != key))
+        .map(str::to_owned)
+        .collect();
+    pairs.push(format!("{key}={value}"));
+    set(workspace, repo, name, path, &pairs.join(" "))
 }
 
 /// Sets the record `name` for the worktree at `path` of `repo` to `value`.

@@ -83,6 +83,16 @@ pub fn run() -> ExitCode {
             })
         })
         .collect();
+    // In a worktree session: its plan's edits not committed to the workspace (a
+    // `wb plan note` leaves one), which the session can't see from the worktree's git.
+    let unsaved: Vec<(String, &PlanView<'_>)> = match here {
+        Some(_) => mine
+            .iter()
+            .filter(|view| view.drift.iter().any(|d| matches!(d, Drift::UnsavedEdits)))
+            .map(|view| (Drift::UnsavedEdits.describe(view.plan), *view))
+            .collect(),
+        None => Vec::new(),
+    };
 
     if input.hook_event_name == "PreCompact" {
         print!("{}", pre_compact(&mine, &findings));
@@ -92,18 +102,34 @@ pub fn run() -> ExitCode {
         .iter()
         .filter(|finding| remind(&workspace, finding.row))
         .collect();
-    if fresh.is_empty() {
+    let fresh_unsaved: Vec<&String> = unsaved
+        .iter()
+        .filter(|(_, view)| here.is_some_and(|row| remind_unsaved(&workspace, row, view.plan)))
+        .map(|(message, _)| message)
+        .collect();
+    if fresh.is_empty() && fresh_unsaved.is_empty() {
         return ExitCode::SUCCESS;
     }
-    let mut text =
-        String::from("Before you finish: these commits aren't in their plan's progress log yet.\n");
-    for finding in fresh {
-        let _ = writeln!(text, "- {}", finding.message);
+    let mut text = String::new();
+    if !fresh.is_empty() {
+        text.push_str(
+            "Before you finish: these commits aren't in their plan's progress log yet.\n",
+        );
+        for finding in &fresh {
+            let _ = writeln!(text, "- {}", finding.message);
+        }
+        text.push_str(
+            "Log what they did and what's next, then finish. If another session made them, \
+             say so and finish: this reminder doesn't repeat for these commits.\n",
+        );
     }
-    text.push_str(
-        "Log what they did and what's next, then finish. If another session made them, \
-         say so and finish: this reminder doesn't repeat for these commits.\n",
-    );
+    if !fresh_unsaved.is_empty() {
+        text.push_str("Before you finish: commit the plan edits, so other sessions see them.\n");
+        for message in &fresh_unsaved {
+            let _ = writeln!(text, "- {message}");
+        }
+        text.push_str("This reminder doesn't repeat until the plan changes again.\n");
+    }
     eprint!("{text}");
     ExitCode::from(2)
 }
@@ -138,6 +164,31 @@ fn pre_compact(views: &[&PlanView<'_>], findings: &[Finding<'_>]) -> String {
         }
     }
     text
+}
+
+/// Whether to remind about `plan`'s uncommitted edits: only when they're exactly what this
+/// worktree's own `wb plan` command last wrote (another session's edits aren't this one's
+/// to commit), and once per state of the file, kept per plan. Quiet when it can't tell.
+fn remind_unsaved(workspace: &Workspace, row: &Row, plan: &plans::Plan) -> bool {
+    let Some(hash) = plan_state::plan_file_hash(workspace, &plan.file_name) else {
+        return false;
+    };
+    let path = workspace.root.join(&row.path);
+    let entry = |name| records::get_entry(workspace, &row.repo, name, &path, &plan.file_name);
+    if entry(records::WRITTEN).as_deref() != Some(hash.as_str())
+        || entry(records::UNSAVED).as_deref() == Some(hash.as_str())
+    {
+        return false;
+    }
+    records::set_entry(
+        workspace,
+        &row.repo,
+        records::UNSAVED,
+        &path,
+        &plan.file_name,
+        &hash,
+    )
+    .is_ok()
 }
 
 /// Whether to remind about `row`'s unlogged commits: only when its HEAD moved since the

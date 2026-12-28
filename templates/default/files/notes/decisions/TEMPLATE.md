@@ -5,6 +5,7 @@ created: YYYY-MM-DD
 updated: YYYY-MM-DD
 owner:                   # who made the call
 plan:                    # the plan it came from (file name), if any
+repos: []                # the repos it concerns
 tags: []
 supersedes:              # the decision this one replaces (file name), if any
 superseded_by:           # set when a later decision replaces this one

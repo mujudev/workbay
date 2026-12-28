@@ -83,6 +83,15 @@ pub fn create(
     file.write_all(text.as_bytes())
         .with_context(|| format!("couldn't write {relative}"))?;
     ui::note(format_args!("created {relative}"));
+    let area = if type_name == doc_types::PLAN {
+        "plan"
+    } else {
+        "notes"
+    };
+    ui::note(format_args!(
+        "commit it once it's filled in: `{}`",
+        plans::commit_command(&relative, area, &slug)
+    ));
     if type_name == doc_types::PLAN {
         suggest_worktree(workspace, &file_name);
     }

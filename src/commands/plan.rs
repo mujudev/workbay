@@ -214,6 +214,7 @@ fn note(
         }
     })?;
     plan_state::record_logged(workspace, &plan.file_name, &entry.date);
+    plan_state::record_written(workspace, &plan.file_name);
     ui::note(format_args!("logged in notes/plans/{}", plan.file_name));
     Ok(())
 }
@@ -268,6 +269,7 @@ fn set(workspace: &Workspace, args: &[String]) -> Result<()> {
         }
         plans::set_field(&text, "updated", &plans::today())
     })?;
+    plan_state::record_written(workspace, &plan.file_name);
     let shown: Vec<String> = changes.iter().map(|(k, v)| format!("{k}={v}")).collect();
     ui::note(format_args!(
         "set {} in notes/plans/{}",
@@ -303,6 +305,7 @@ fn step(workspace: &Workspace, args: &[String], undo: bool) -> Result<()> {
             Ok(text)
         }
     })?;
+    plan_state::record_written(workspace, &plan.file_name);
     let verb = if undo { "unchecked" } else { "checked off" };
     ui::note(format_args!(
         "{verb} \"{chosen}\" in notes/plans/{}",
@@ -359,8 +362,17 @@ fn done(
         Ok(plans::append_log(&text, &entry))
     })?;
     plan_state::record_logged(workspace, &plan.file_name, &entry.date);
+    plan_state::record_written(workspace, &plan.file_name);
     let relative = format!("notes/plans/{}", plan.file_name);
     ui::note(format_args!("marked {relative} {status}"));
+    ui::note(format_args!(
+        "commit it: `{}`",
+        plans::commit_command(
+            &relative,
+            "plan",
+            &format!("{} {status}", plans::command_name(&plan))
+        )
+    ));
     if !plan.open_steps.is_empty() {
         let count = plan.open_steps.len();
         let noun = if count == 1 { "step" } else { "steps" };

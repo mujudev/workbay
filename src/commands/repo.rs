@@ -10,7 +10,7 @@ use crate::cli::RepoCommand;
 use crate::commands::vars;
 use crate::manifest::Repo;
 use crate::workspace::Workspace;
-use crate::{git, json, manifest, ui};
+use crate::{git, json, manifest, plans, shell, ui};
 
 pub fn run(command: &RepoCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -99,10 +99,18 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     ui::note(format_args!(
         "cloned {name} (default branch: {default_branch}) and added it to workbay.toml"
     ));
+    ui::note(format_args!(
+        "commit it: `{}`",
+        plans::commit_command(
+            manifest::FILE_NAME,
+            "workspace",
+            &format!("add repo {name}")
+        )
+    ));
     if why.is_empty() {
         ui::note(format_args!(
             "tip: record why the workspace needs it: `wb repo add {}{} --why \"<reason>\"`",
-            shell_word(given),
+            shell::word(given),
             if named && name_from_url(given).as_deref() != Some(name.as_str()) {
                 format!(" --name {name}")
             } else {
@@ -112,19 +120,6 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     }
     println!("{}", dest.display());
     Ok(())
-}
-
-/// `word` as one shell word: as is when it's plain, single-quoted otherwise.
-fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:@+=%,".contains(c));
-    if plain {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
-    }
 }
 
 /// The repo name a URL implies: the last path segment, minus `.git`.

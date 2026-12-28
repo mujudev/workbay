@@ -12,6 +12,21 @@ use crate::cli::ShellKind;
 
 const CD_FILE_VAR: &str = "WORKBAY_CD_FILE";
 
+/// `word` as one shell word: as is when it's plain, single-quoted otherwise. For the
+/// commands wb suggests, which can hold workspace content (file names), which is
+/// untrusted.
+pub fn word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@+=%,".contains(c));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 const POSIX_INIT: &str = r#"# workbay shell integration. Add to your shell's rc file:
 #   eval "$(wb shell-init SHELL)"
 wb() {

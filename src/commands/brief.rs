@@ -206,6 +206,39 @@ fn worktree_brief(
     out
 }
 
+/// Who keeps the plan's fields current (AGENTS.md: its main session), from `owner` and
+/// this session's author (`WORKBAY_AUTHOR`).
+fn main_session(plan: &Plan) -> String {
+    let name = plans::command_name(plan);
+    let owner = plan
+        .meta
+        .owner
+        .as_deref()
+        .map(str::trim)
+        .filter(|owner| !owner.is_empty());
+    let me = env::var("WORKBAY_AUTHOR")
+        .ok()
+        .and_then(|author| plans::clean_author(&author));
+    match (owner, me) {
+        (None, _) => format!(
+            "No owner yet: a session working on this plan is its main session; claim it with \
+             `wb plan set {name} owner=<your name>`."
+        ),
+        // Every session of one agent shares its author name, so the name alone can't
+        // tell this session from the one that claimed the plan.
+        (Some(owner), Some(me)) if owner.eq_ignore_ascii_case(&me) => format!(
+            "{owner} owns this plan, and that's your name: if you're the session that \
+             claimed it (the one the user works with), keep its status, steps, and `repos:` \
+             current (`wb plan set`, `wb plan step`); a subagent or other session only adds \
+             progress log entries."
+        ),
+        (Some(owner), _) => format!(
+            "{owner} owns this plan: unless that's you, only add progress log entries, and \
+             report the rest back."
+        ),
+    }
+}
+
 fn push_plan(out: &mut String, plan: &Plan, state: &str) {
     let updated = plan.meta.updated.as_deref().unwrap_or("?");
     let _ = writeln!(
@@ -226,6 +259,7 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
         field(plan.meta.owner.as_deref()),
         field(plan.meta.waiting_on.as_deref())
     );
+    let _ = writeln!(out, "  {}", main_session(plan));
     if !plan.open_steps.is_empty() {
         // Numbered as `wb plan step` counts them.
         out.push_str("  Open steps (`wb plan step <n>` checks one off):\n");

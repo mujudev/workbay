@@ -154,3 +154,69 @@ fn brief_reports_no_drift_when_it_cant_read_the_repos() {
     assert!(brief.contains("couldn't read repo status"), "{brief}");
     assert!(!brief.contains("doesn't exist"), "{brief}");
 }
+
+#[test]
+fn brief_says_who_keeps_the_plan_current() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/app/fix");
+    let brief = |author: &str| {
+        let output = env
+            .wb(&worktree)
+            .arg("brief")
+            .env("WORKBAY_AUTHOR", author)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(
+        brief("claude").contains("No owner yet"),
+        "{}",
+        brief("claude")
+    );
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "owner=claude"])
+        .assert()
+        .success();
+    assert!(
+        brief("claude").contains("claude owns this plan, and that's your name"),
+        "{}",
+        brief("claude")
+    );
+    assert!(
+        brief("codex").contains("claude owns this plan"),
+        "{}",
+        brief("codex")
+    );
+}
+
+#[test]
+fn a_shared_author_name_doesnt_claim_ownership_for_every_session() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    new_plan(&env, &root, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix", "--plan", "fix-login"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "owner=claude"])
+        .assert()
+        .success();
+    let output = env
+        .wb(&root.join("worktrees/app/fix"))
+        .arg("brief")
+        .env("WORKBAY_AUTHOR", "claude")
+        .output()
+        .unwrap();
+    let brief = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        brief.contains("if you're the session that claimed it"),
+        "{brief}"
+    );
+}

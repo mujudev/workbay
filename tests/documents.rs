@@ -835,3 +835,23 @@ fn doctor_and_brief_flag_template_text_left_in_an_active_plan() {
         .success();
     assert!(!doctor(&env, &root, &[], true).contains("template's text"));
 }
+
+#[test]
+fn commands_that_write_workspace_files_say_how_to_commit_them() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["new", "decision", "Use Postgres"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "git -C \"$(wb root)\" add -- notes/decisions/0001-use-postgres.md && git -C \"$(wb root)\" commit -m 'notes: use-postgres' -- notes/decisions/0001-use-postgres.md",
+        ));
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success()
+        .stderr(contains(
+            "commit -m 'workspace: add repo app' -- workbay.toml",
+        ));
+}

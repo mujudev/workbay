@@ -5,6 +5,7 @@ created: YYYY-MM-DD
 updated: YYYY-MM-DD
 owner:
 plan:                    # the plan it's for (file name), if any
+repos: []                # the repos it concerns
 tags: []
 links: []                # copies published elsewhere
 ---

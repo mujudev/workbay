@@ -189,7 +189,8 @@ impl Drift {
             }
             Self::UnsavedEdits => format!(
                 "{file} has changes not committed to the workspace; commit it so other \
-                 sessions see them"
+                 sessions see them: `{}`",
+                plans::commit_command(&file, "plan", &format!("{name}: <what changed>"))
             ),
         }
     }
@@ -348,6 +349,37 @@ pub fn record_claimed(workspace: &Workspace, plan: &Plan, repo: &str, path: &Pat
         );
         let _ = records::set(workspace, repo, records::LOGGED, path, &value);
     }
+}
+
+/// A hash of a plan file's contents, to tell its states apart in records; `None` for a
+/// name that isn't plain (records can't hold it) or a file it can't read.
+pub fn plan_file_hash(workspace: &Workspace, file_name: &str) -> Option<String> {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+
+    if !plans::is_plain_name(file_name) {
+        return None;
+    }
+    let relative = format!("{}/{file_name}", plans::PLANS_DIR);
+    crate::workspace::reject_symlinks(&workspace.root, Path::new(&relative)).ok()?;
+    let text = std::fs::read(workspace.root.join(&relative)).ok()?;
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    Some(format!("{:016x}", hasher.finish()))
+}
+
+/// After a `wb plan` command edited a plan from inside a worktree: records what it wrote
+/// for that worktree, so the Stop hook reminds that session (and only it) to commit it.
+pub fn record_written(workspace: &Workspace, file_name: &str) {
+    let Ok(dir) = std::env::current_dir() else {
+        return;
+    };
+    let (Some((repo, _, path)), Some(hash)) = (
+        worktree_at(workspace, &dir),
+        plan_file_hash(workspace, file_name),
+    ) else {
+        return;
+    };
+    let _ = records::set_entry(workspace, &repo, records::WRITTEN, &path, file_name, &hash);
 }
 
 /// Main clones with changes to tracked files, which AGENTS.md rules out: `wb sync` only

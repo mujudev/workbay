@@ -1099,6 +1099,8 @@ mod tests {
         commands.push("git push origin me/x --delete main".to_owned());
         commands.push("git push -u origin me/x +main".to_owned());
         commands.push("git push origin me/x -d main".to_owned());
+        commands.push("git push origin me/x feature/search".to_owned());
+        commands.push("git push -u origin me/x main".to_owned());
         // `-C` is global: clap takes it anywhere, and with its value attached.
         commands.push("wb repo -C /ws rm app".to_owned());
         commands.push("wb -C/ws repo rm app".to_owned());

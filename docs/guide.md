@@ -150,7 +150,7 @@ A branch with no upstream shows how many of its commits are on no remote yet (`n
 
 `wb plan check --hook` is for agent hooks. It reads the hook's JSON on stdin and reminds the session about unlogged commits in the worktree it's in (or in every plan, at the workspace root). Claude Code's layer runs it twice:
 
-- **When a turn ends** (`Stop`): it exits 2 with the reminder, so Claude logs before finishing. It reminds once per new commit, so commits another session made don't nag every turn, and never twice in a row.
+- **When a turn ends** (`Stop`): it exits 2 with the reminder, so Claude logs before finishing. It reminds once per new commit, so commits another session made don't nag every turn, and never twice in a row. In a worktree session it also reminds, once per change, to commit the plan's edits to the workspace (a `wb plan note` leaves one), with the exact command.
 - **Before compacting** (`PreCompact`): it asks the summary to keep the plan, its next step, and the unlogged commits. It never blocks compaction.
 
 `wb brief` prints a shorter version with the open plans and their states, without touching the network. It's meant for the start of an agent session. Inside a worktree, it's about the plan that owns that worktree instead: its status, open steps, latest progress log entries, and the `wb plan note` command to log with. The Claude Code layer runs it automatically, and the default `AGENTS.md` tells other agents to run it.
