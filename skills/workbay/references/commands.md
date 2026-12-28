@@ -220,7 +220,9 @@ Examples:
 ## wb repo add
 
 ```text
-Clone a repo into repos/ and add it to workbay.toml
+Clone a repo into repos/ and add it to workbay.toml.
+
+For a repo already in the workspace, it updates the reason (`--why`) instead.
 
 Usage: wb repo add [OPTIONS] <URL>
 
@@ -319,7 +321,8 @@ Examples:
 Remove a worktree; refuses if work would be lost.
 
 Refuses when the worktree has uncommitted changes or commits that aren't on any remote. Afterwards
-the local branch is deleted if git considers it merged, and kept otherwise.
+the local branch is deleted when the default branch has all its commits, or when they're all on its
+upstream (the branch stays on the remote), and kept otherwise. The note says which.
 
 Usage: wb worktree remove [OPTIONS] <REPO> <WORKTREE>
 

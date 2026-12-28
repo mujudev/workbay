@@ -357,6 +357,23 @@ pub fn remove_worktree(main: &Path, path: &Path, force: Force) -> Result<()> {
     Ok(())
 }
 
+/// The upstream of a local branch, like `origin/fix`, if it has one.
+pub fn upstream(dir: &Path, branch: &str) -> Option<String> {
+    let spec = format!("{branch}@{{upstream}}");
+    process::output(git(dir).args(["rev-parse", "--abbrev-ref", "--symbolic-full-name", &spec]))
+        .ok()
+        .map(|out| out.trim().to_owned())
+        .filter(|upstream| !upstream.is_empty())
+}
+
+/// Deletes the branch whatever git thinks of it. Only for a branch whose commits are all
+/// in another branch.
+pub fn delete_branch(main: &Path, branch: &str) -> bool {
+    process::succeeds(git(main).args(["branch", "-D", "--", branch])).unwrap_or(false)
+}
+
+/// Deletes the branch if git considers it merged: into HEAD, or into its upstream (so a
+/// pushed branch counts, merged into the default branch or not).
 pub fn delete_branch_if_merged(main: &Path, branch: &str) -> bool {
     process::succeeds(git(main).args(["branch", "-d", branch])).unwrap_or(false)
 }

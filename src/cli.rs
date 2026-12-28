@@ -345,6 +345,8 @@ pub struct SyncArgs {
 #[derive(Debug, Subcommand)]
 pub enum RepoCommand {
     /// Clone a repo into repos/ and add it to workbay.toml.
+    ///
+    /// For a repo already in the workspace, it updates the reason (`--why`) instead.
     #[command(after_help = REPO_ADD_EXAMPLES)]
     Add {
         /// Clone URL (https, ssh, or a local path).
@@ -389,8 +391,9 @@ pub enum WorktreeCommand {
     /// Remove a worktree; refuses if work would be lost.
     ///
     /// Refuses when the worktree has uncommitted changes or commits that aren't on any
-    /// remote. Afterwards the local branch is deleted if git considers it merged, and kept
-    /// otherwise.
+    /// remote. Afterwards the local branch is deleted when the default branch has all its
+    /// commits, or when they're all on its upstream (the branch stays on the remote), and
+    /// kept otherwise. The note says which.
     #[command(visible_alias = "rm", after_help = WORKTREE_RM_EXAMPLES)]
     Remove {
         /// Repo name.

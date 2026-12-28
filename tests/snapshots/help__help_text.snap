@@ -181,18 +181,28 @@ Options:
   -h, --help  Print help
 
 $ wb repo add --help
-Clone a repo into repos/ and add it to workbay.toml
+Clone a repo into repos/ and add it to workbay.toml.
+
+For a repo already in the workspace, it updates the reason (`--why`) instead.
 
 Usage: wb repo add [OPTIONS] <URL>
 
 Arguments:
-  <URL>  Clone URL (https, ssh, or a local path)
+  <URL>
+          Clone URL (https, ssh, or a local path)
 
 Options:
-  -C <DIR>           Run as if wb was started in DIR
-      --name <NAME>  Directory name under repos/ (default: from the URL)
-      --why <WHY>    Why the workspace needs this repo; recorded in workbay.toml
-  -h, --help         Print help
+  -C <DIR>
+          Run as if wb was started in DIR
+
+      --name <NAME>
+          Directory name under repos/ (default: from the URL)
+
+      --why <WHY>
+          Why the workspace needs this repo; recorded in workbay.toml
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 Examples:
   wb repo add git@github.com:acme/api.git --why "the service we're changing"
@@ -287,7 +297,8 @@ $ wb worktree remove --help
 Remove a worktree; refuses if work would be lost.
 
 Refuses when the worktree has uncommitted changes or commits that aren't on any remote. Afterwards
-the local branch is deleted if git considers it merged, and kept otherwise.
+the local branch is deleted when the default branch has all its commits, or when they're all on its
+upstream (the branch stays on the remote), and kept otherwise. The note says which.
 
 Usage: wb worktree remove [OPTIONS] <REPO> <WORKTREE>
 

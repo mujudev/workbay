@@ -24,6 +24,7 @@ pub fn run(command: &RepoCommand) -> Result<()> {
 }
 
 fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) -> Result<()> {
+    let named = name.is_some();
     let name = match name {
         Some(name) => name.to_owned(),
         None => name_from_url(url)
@@ -31,19 +32,61 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     };
     vars::validate_name("repo", &name)?;
     let dest = workspace.repo_dir(&name);
-    if dest.exists() {
-        bail!("repos/{name} already exists");
-    }
     // Store local paths absolute, so `wb sync` works from anywhere.
+    let given = url;
     let url = match fs::canonicalize(url) {
         Ok(path) if Path::new(url).exists() => path.display().to_string(),
         _ => url.to_owned(),
     };
+    // Adding a repo that's already in the workspace updates its reason, and clones it if
+    // it isn't cloned here yet (a teammate added it, say).
+    let recorded = workspace.manifest.repo(&name);
+    if let Some(recorded) = recorded.filter(|_| dest.exists()) {
+        if recorded.url != url {
+            bail!(
+                "'{name}' is already in the workspace with another URL ({}); pass --name to add this one under another name",
+                recorded.url
+            );
+        }
+        let Some(why) = why.filter(|why| !why.trim().is_empty()) else {
+            bail!(
+                "'{name}' is already in the workspace; pass --why \"<reason>\" to record why it's needed"
+            );
+        };
+        manifest::upsert_repo(
+            &workspace.manifest_path(),
+            &Repo {
+                why: why.trim().to_owned(),
+                ..recorded.clone()
+            },
+        )?;
+        ui::note(format_args!(
+            "updated the reason for {name} in workbay.toml"
+        ));
+        return Ok(());
+    }
+    if dest.exists() {
+        bail!(
+            "repos/{name} already exists but isn't in workbay.toml; move it away, or pass --name to add the repo under another name"
+        );
+    }
+
+    if let Some(recorded) = recorded
+        && recorded.url != url
+    {
+        bail!(
+            "'{name}' is already in the workspace with another URL ({}); pass --name to add this one under another name",
+            recorded.url
+        );
+    }
 
     fs::create_dir_all(workspace.repos_dir())?;
     git::clone(&url, &dest, false)?;
     let default_branch = git::default_branch(&dest)?;
-    let why = why.unwrap_or_default().to_owned();
+    let why = why
+        .map(|why| why.trim().to_owned())
+        .or_else(|| recorded.map(|recorded| recorded.why.clone()))
+        .unwrap_or_default();
     manifest::upsert_repo(
         &workspace.manifest_path(),
         &Repo {
@@ -58,11 +101,30 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     ));
     if why.is_empty() {
         ui::note(format_args!(
-            "tip: record why the workspace needs it: `wb repo add` again with --why, or edit `why` in workbay.toml"
+            "tip: record why the workspace needs it: `wb repo add {}{} --why \"<reason>\"`",
+            shell_word(given),
+            if named && name_from_url(given).as_deref() != Some(name.as_str()) {
+                format!(" --name {name}")
+            } else {
+                String::new()
+            }
         ));
     }
     println!("{}", dest.display());
     Ok(())
+}
+
+/// `word` as one shell word: as is when it's plain, single-quoted otherwise.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@+=%,".contains(c));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
 }
 
 /// The repo name a URL implies: the last path segment, minus `.git`.

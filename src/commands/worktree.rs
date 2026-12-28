@@ -454,8 +454,36 @@ pub fn remove_checked(
     }
     if let Some(branch) = &branch {
         // A safe delete keeps branches git doesn't consider merged (e.g. squash merges).
-        if git::delete_branch_if_merged(main, branch) {
-            ui::note(format_args!("deleted merged local branch {branch}"));
+        // git also deletes a branch that's only pushed, so say which it was: "merged" only
+        // when the default branch has it.
+        let merged_into = git::default_branch(main).ok().filter(|default| {
+            let remote = format!("origin/{default}");
+            let target = if git::ref_exists(main, &format!("refs/remotes/{remote}")) {
+                remote
+            } else {
+                default.clone()
+            };
+            // The full ref: a tag with the branch's name would win otherwise.
+            git::is_ancestor(main, &format!("refs/heads/{branch}"), &target)
+        });
+        let upstream = git::upstream(main, branch);
+        // In the default branch (even one the main clone hasn't fast-forwarded to yet):
+        // nothing is lost.
+        let deleted = if merged_into.is_some() {
+            git::delete_branch(main, branch)
+        } else {
+            git::delete_branch_if_merged(main, branch)
+        };
+        if deleted {
+            match (merged_into, upstream) {
+                (Some(default), _) => ui::note(format_args!(
+                    "deleted local branch {branch} (merged into {default})"
+                )),
+                (None, Some(upstream)) => ui::note(format_args!(
+                    "deleted local branch {branch} (not merged; it's still on {upstream})"
+                )),
+                (None, None) => ui::note(format_args!("deleted local branch {branch}")),
+            }
         } else {
             ui::note(format_args!(
                 "kept local branch {branch} (delete it with `git branch -D` once you're sure)"

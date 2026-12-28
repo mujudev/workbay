@@ -1021,6 +1021,120 @@ mod tests {
         );
     }
 
+    /// Whether a Claude Code permission rule like `Bash(wb repo rm*)` matches `command`:
+    /// `*` matches anything, the rest literally.
+    fn rule_matches(rule: &str, command: &str) -> bool {
+        let Some(pattern) = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')) else {
+            return false;
+        };
+        let parts: Vec<&str> = pattern.split('*').collect();
+        let mut rest = command;
+        for (i, part) in parts.iter().enumerate() {
+            if i == 0 {
+                let Some(after) = rest.strip_prefix(part) else {
+                    return false;
+                };
+                rest = after;
+            } else if i == parts.len() - 1 && !part.is_empty() {
+                return rest.ends_with(part);
+            } else if let Some(at) = rest.find(part) {
+                rest = &rest[at + part.len()..];
+            } else {
+                return false;
+            }
+        }
+        parts.len() > 1 || rest.is_empty()
+    }
+
+    #[test]
+    fn destructive_wb_commands_ask_in_every_spelling() {
+        use clap::CommandFactory as _;
+
+        let cli = crate::cli::Cli::command();
+        // Every name and alias of the commands that can delete work, from the CLI itself,
+        // so a new alias can't slip past the ask rules.
+        let names = |path: &[&str]| -> Vec<String> {
+            let mut command = &cli;
+            for name in path {
+                command = command.find_subcommand(name).unwrap();
+            }
+            std::iter::once(command.get_name().to_owned())
+                .chain(command.get_all_aliases().map(str::to_owned))
+                .collect()
+        };
+        let mut commands = Vec::new();
+        for group in names(&["repo"]) {
+            for remove in names(&["repo", "remove"]) {
+                commands.push(format!("wb {group} {remove} app"));
+                commands.push(format!("wb -C /ws {group} {remove} app"));
+            }
+        }
+        for group in names(&["worktree"]) {
+            for remove in names(&["worktree", "remove"]) {
+                commands.push(format!("wb {group} {remove} app fix --force"));
+                commands.push(format!("wb {group} {remove} --force app fix"));
+                commands.push(format!("wb -C /ws {group} {remove} app fix --force"));
+            }
+        }
+        commands.push("wb backup".to_owned());
+        commands.push("wb -C /ws backup --name x".to_owned());
+        // `-C` is global: clap takes it anywhere, and with its value attached.
+        commands.push("wb repo -C /ws rm app".to_owned());
+        commands.push("wb -C/ws repo rm app".to_owned());
+        commands.push("wb backup -C /ws".to_owned());
+        for (path, settings) in [
+            (".claude/settings.json", claude_settings(&["claude"])),
+            (
+                ".claude/settings.local.json",
+                serde_json::from_slice(
+                    &Template::load("default")
+                        .unwrap()
+                        .render_worktree(&["claude".to_owned()], &{
+                            let mut vars = vars("me");
+                            for (key, value) in [
+                                ("workspace_root", "/ws"),
+                                ("repo", "api"),
+                                ("branch", "me/fix"),
+                                ("worktree", "worktrees/api/fix"),
+                            ] {
+                                vars.insert(key.to_owned(), toml::Value::from(value));
+                            }
+                            vars
+                        })
+                        .unwrap()
+                        .files[".claude/settings.local.json"],
+                )
+                .unwrap(),
+            ),
+        ] {
+            let ask: Vec<&str> = settings["permissions"]["ask"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|rule| rule.as_str().unwrap())
+                .collect();
+            for command in &commands {
+                assert!(
+                    ask.iter().any(|rule| rule_matches(rule, command)),
+                    "{path}: `{command}` doesn't ask"
+                );
+            }
+            // Safe commands still don't ask.
+            for command in [
+                "wb status",
+                "wb worktree rm app fix",
+                "wb wt rm app fix",
+                "wb repo add https://x/reports.git --why \"for reports\"",
+                "wb plan note fix \"rebased; next: run the backup script\"",
+            ] {
+                assert!(
+                    !ask.iter().any(|rule| rule_matches(rule, command)),
+                    "{path}: `{command}` asks"
+                );
+            }
+        }
+    }
+
     #[test]
     fn settings_json_is_valid_without_a_branch_prefix() {
         let template = Template::load("default").unwrap();

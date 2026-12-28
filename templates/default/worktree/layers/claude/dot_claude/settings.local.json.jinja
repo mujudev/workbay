@@ -169,12 +169,12 @@
       "Bash(git stash drop*)",
       "Bash(git stash clear*)",
       "Bash(wb backup*)",
-      "Bash(wb repo rm*)",
+      "Bash(wb repo r*)",
+      "Bash(wb *-C*)",
 {% if "claude-sandbox" in layers %}
       "Bash(dangerouslyDisableSandbox:true)",
 {% endif %}
-      "Bash(wb wt rm * --force*)",
-      "Bash(wb worktree rm * --force*)"
+      "Bash(wb *--force*)"
     ]
   },
 {% if "claude-sandbox" in layers %}

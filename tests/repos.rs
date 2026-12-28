@@ -651,3 +651,184 @@ fn root_prints_the_workspace_root_from_anywhere_inside() {
         .failure()
         .stderr(contains("wb init <name>"));
 }
+
+#[test]
+fn cd_stays_inside_the_workspace() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    for target in ["..", "../..", "app/../..", "notes/../..", "app/../../.."] {
+        env.wb(&root)
+            .args(["cd", target])
+            .assert()
+            .failure()
+            .stderr(contains("outside the workspace"));
+    }
+    // `..` that stays inside is fine.
+    env.wb(&root)
+        .args(["cd", "notes/../notes/plans"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn removing_a_worktree_says_whether_its_branch_was_merged() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    let worktree = root.join("worktrees/app/fix-login");
+    // Pushed, but not merged into main.
+    fs::write(worktree.join("README.md"), "changed\n").unwrap();
+    env.git(&worktree, &["commit", "-qam", "work"]);
+    env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.wb(&root)
+        .args(["worktree", "rm", "app", "fix-login"])
+        .assert()
+        .success()
+        .stderr(
+            contains("deleted local branch tester/fix-login")
+                .and(contains("origin/tester/fix-login"))
+                .and(contains("not merged"))
+                .and(contains("merged into").not()),
+        );
+
+    // Merged into main.
+    env.wb(&root)
+        .args(["worktree", "new", "app", "merged-one"])
+        .assert()
+        .success();
+    let merged = root.join("worktrees/app/merged-one");
+    fs::write(merged.join("b.txt"), "b\n").unwrap();
+    env.git(&merged, &["add", "b.txt"]);
+    env.git(&merged, &["commit", "-qm", "b"]);
+    env.git(&merged, &["push", "-q", "origin", "HEAD:main"]);
+    env.git(&root.join("repos/app"), &["fetch", "-q"]);
+    env.wb(&root)
+        .args(["worktree", "rm", "app", "merged-one"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "deleted local branch tester/merged-one (merged into main)",
+        ));
+}
+
+#[test]
+fn repo_add_again_updates_the_reason() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    let url = upstream.to_str().unwrap();
+    env.wb(&root)
+        .args(["repo", "add", url])
+        .assert()
+        .success()
+        .stderr(contains(format!("`wb repo add {url} --why")));
+    env.wb(&root)
+        .args(["repo", "add", url, "--why", "the product"])
+        .assert()
+        .success()
+        .stderr(contains("updated the reason for app"));
+    assert!(read(&root.join("workbay.toml")).contains("why = \"the product\""));
+    // Without --why there's nothing to do; a different URL under the same name is refused.
+    env.wb(&root)
+        .args(["repo", "add", url])
+        .assert()
+        .failure()
+        .stderr(contains("already in the workspace"));
+    let other = env.upstream("other");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            other.to_str().unwrap(),
+            "--name",
+            "app",
+            "--why",
+            "x",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("already in the workspace with another URL"));
+}
+
+#[test]
+fn sync_says_when_it_fast_forwarded() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("main is up to date"));
+    let source = env.path().join("app-src");
+    fs::write(source.join("new.txt"), "new\n").unwrap();
+    env.git(&source, &["add", "new.txt"]);
+    env.git(&source, &["commit", "-qm", "new"]);
+    env.git(
+        &source,
+        &[
+            "push",
+            "-q",
+            env.path().join("app.git").to_str().unwrap(),
+            "main",
+        ],
+    );
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("fast-forwarded main (1 commit)"));
+}
+
+#[test]
+fn repo_add_tip_and_uncloned_entries() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let upstream = env.upstream("app");
+    let url = upstream.to_str().unwrap();
+    // Added under another name: the tip keeps the name.
+    env.wb(&root)
+        .args(["repo", "add", url, "--name", "app2"])
+        .assert()
+        .success()
+        .stderr(contains(format!("`wb repo add {url} --name app2 --why")));
+    // Listed in workbay.toml (by a teammate, say) but not cloned here: add clones it.
+    fs::remove_dir_all(root.join("repos/app2")).unwrap();
+    env.wb(&root)
+        .args(["repo", "add", url, "--name", "app2", "--why", "the product"])
+        .assert()
+        .success()
+        .stdout(contains("repos/app2"));
+    assert!(root.join("repos/app2/.git").exists());
+    assert!(read(&root.join("workbay.toml")).contains("why = \"the product\""));
+}
+
+#[test]
+fn a_tag_named_like_the_branch_doesnt_make_it_merged() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    let worktree = root.join("worktrees/app/fix-login");
+    fs::write(worktree.join("README.md"), "unpushed\n").unwrap();
+    env.git(&worktree, &["commit", "-qam", "unpushed work"]);
+    // A tag with the branch's name, on main.
+    env.git(
+        &root.join("repos/app"),
+        &["tag", "tester/fix-login", "main"],
+    );
+    env.wb(&root)
+        .args(["worktree", "rm", "app", "fix-login", "--force"])
+        .assert()
+        .success()
+        .stderr(contains("kept local branch tester/fix-login"));
+}
+
+#[test]
+fn cd_follows_a_symlinked_repos_directory() {
+    use std::os::unix::fs::symlink;
+
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // repos/ lives on another disk.
+    let elsewhere = env.path().join("other-disk");
+    fs::rename(root.join("repos"), &elsewhere).unwrap();
+    symlink(&elsewhere, root.join("repos")).unwrap();
+    env.wb(&root).args(["cd", "app"]).assert().success();
+}

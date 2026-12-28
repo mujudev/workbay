@@ -31,10 +31,25 @@ pub fn cd(args: &CdArgs) -> Result<()> {
 /// `""` is the root, `<repo>` a main clone, `<repo>/<worktree>` a worktree, and anything
 /// else a directory relative to the root.
 fn resolve(workspace: &Workspace, target: &str) -> Result<PathBuf> {
-    let target = target.trim_matches('/');
+    let outside = || {
+        anyhow::anyhow!("'{target}' is outside the workspace; `wb cd` only goes to places in it")
+    };
+    // `..` is resolved against the root, and may not climb out of it.
+    let mut parts: Vec<&str> = Vec::new();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop().ok_or_else(outside)?;
+            }
+            part => parts.push(part),
+        }
+    }
+    let target = parts.join("/");
     if target.is_empty() {
         return Ok(workspace.root.clone());
     }
+    let target = target.as_str();
     let candidates = match target.split_once('/') {
         None => vec![workspace.repo_dir(target), workspace.root.join(target)],
         Some((repo, worktree)) => vec![
@@ -43,6 +58,8 @@ fn resolve(workspace: &Workspace, target: &str) -> Result<PathBuf> {
         ],
     };
     match candidates.into_iter().find(|dir| dir.is_dir()) {
+        // Symlinks are followed: repos/ on another disk is a normal setup, and `wb cd`
+        // only prints a path.
         Some(dir) => Ok(dir),
         None => bail!(
             "nothing to cd to at '{target}': not a repo, a <repo>/<worktree>, or a directory in the workspace"

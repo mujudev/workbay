@@ -89,8 +89,19 @@ fn sync_one(workspace: &Workspace, repo: &Repo) -> Result<Outcome> {
     let current = git::current_branch(&dir)?;
     let clean = git::change_count(&dir, git::Untracked::Exclude)? == 0;
     let message = if current.as_deref() == Some(default_branch.as_str()) && clean {
+        let before = git::head(&dir).ok();
         if git::fast_forward(&dir, &format!("origin/{default_branch}"))? {
-            format!("fetched; {default_branch} is up to date")
+            let moved = before
+                .as_deref()
+                .and_then(|before| {
+                    git::count_commits(&dir, &format!("{}..HEAD", before.trim())).ok()
+                })
+                .unwrap_or(0);
+            match moved {
+                0 => format!("fetched; {default_branch} is up to date"),
+                1 => format!("fetched; fast-forwarded {default_branch} (1 commit)"),
+                n => format!("fetched; fast-forwarded {default_branch} ({n} commits)"),
+            }
         } else {
             format!("fetched, but can't fast-forward {default_branch}; check it by hand")
         }
