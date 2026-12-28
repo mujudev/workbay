@@ -855,3 +855,108 @@ fn commands_that_write_workspace_files_say_how_to_commit_them() {
             "commit -m 'workspace: add repo app' -- workbay.toml",
         ));
 }
+
+const AGENTS_V1: &str = "# Agents\n\nRule one.\n\nA.\n\nB.\n\nC.\n\nRule two.\n";
+
+/// A workspace from a template of yours whose AGENTS.md is `AGENTS_V1`.
+fn workspace_with_own_agents(env: &Env) -> PathBuf {
+    workspace_from(
+        env,
+        "extends = \"default\"\n",
+        &[("files/AGENTS.md", AGENTS_V1)],
+    )
+}
+
+#[test]
+fn upgrade_applies_template_changes_to_files_nobody_edited() {
+    let env = Env::new();
+    let root = workspace_with_own_agents(&env);
+    env.template(
+        "mine",
+        "extends = \"default\"\n",
+        &[("files/AGENTS.md", &format!("{AGENTS_V1}\nRule three.\n"))],
+    );
+    env.wb(&root)
+        .arg("upgrade")
+        .assert()
+        .success()
+        .stdout(contains("updated   AGENTS.md (unedited)"));
+    assert!(read(&root.join("AGENTS.md")).contains("Rule three."));
+    assert!(!root.join(".workbay/upgrade.diff").exists());
+}
+
+#[test]
+fn upgrade_diff_applies_with_git_apply() {
+    let env = Env::new();
+    let root = workspace_with_own_agents(&env);
+    // The workspace edits the top; the template changes the bottom.
+    fs::write(
+        root.join("AGENTS.md"),
+        AGENTS_V1.replace("Rule one.", "Rule one, ours."),
+    )
+    .unwrap();
+    env.template(
+        "mine",
+        "extends = \"default\"\n",
+        &[(
+            "files/AGENTS.md",
+            &AGENTS_V1.replace("Rule two.", "Rule two, changed."),
+        )],
+    );
+    env.wb(&root).arg("upgrade").assert().success();
+    let diff = read(&root.join(".workbay/upgrade.diff"));
+    assert!(diff.contains("git apply"), "{diff}");
+    env.git(&root, &["apply", ".workbay/upgrade.diff"]);
+    let agents = read(&root.join("AGENTS.md"));
+    assert!(
+        agents.contains("Rule one, ours.") && agents.contains("Rule two, changed."),
+        "{agents}"
+    );
+}
+
+#[test]
+fn upgrade_lists_document_type_changes() {
+    let env = Env::new();
+    let root = workspace_from(
+        &env,
+        CLIPPING,
+        &[("files/notes/clippings/TEMPLATE.md", CLIPPING_SCAFFOLD)],
+    );
+    env.template(
+        "mine",
+        &format!("{CLIPPING}strict = true\n"),
+        &[("files/notes/clippings/TEMPLATE.md", CLIPPING_SCAFFOLD)],
+    );
+    env.wb(&root).arg("upgrade").assert().success().stdout(
+        contains("type      clipping: strict false -> true").and(contains("0.3.1 to mine").not()),
+    );
+}
+
+#[test]
+fn a_missing_template_says_where_templates_come_from() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo", "--template", "team"])
+        .assert()
+        .failure()
+        .stderr(contains("templates/team").and(contains("git clone")));
+}
+
+#[test]
+fn git_apply_never_replaces_a_workspaces_own_copy() {
+    let env = Env::new();
+    let root = workspace_with_own_agents(&env);
+    // No baseline: the diff shows the workspace's copy against the template's.
+    fs::remove_dir_all(root.join(".workbay/baseline")).unwrap();
+    let ours = AGENTS_V1.replace("Rule one.", "Rule one, ours.");
+    fs::write(root.join("AGENTS.md"), &ours).unwrap();
+    env.wb(&root).arg("upgrade").assert().success();
+    let diff = read(&root.join(".workbay/upgrade.diff"));
+    assert!(diff.contains("AGENTS.md"), "{diff}");
+    let _ = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["apply", ".workbay/upgrade.diff"])
+        .output()
+        .unwrap();
+    assert_eq!(read(&root.join("AGENTS.md")), ours);
+}

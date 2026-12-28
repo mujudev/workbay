@@ -131,6 +131,16 @@ To leave out a type you inherit, exclude its scaffold: `exclude = ["notes/postmo
 
 `wb init` and `wb upgrade` record the types in `.workbay/state.toml`, so `wb new` works in a clone of the workspace without the template installed. A workspace created before document types has only plans until its next `wb upgrade`.
 
+## Sharing a template with your team
+
+A template is a directory, so share it the way you share code: keep it in a git repo, and have each person clone it into their templates directory under the name workspaces use:
+
+```sh
+git clone git@github.com:acme/workbay-template.git ~/.config/workbay/templates/acme
+```
+
+A workspace records its template's name, so everyone who works in it needs that template to run `wb upgrade` (`wb doctor` says when it's missing, and where it looked). Pull the template repo to get its changes, then `wb upgrade` in each workspace. Commands other than `wb upgrade` and `wb init` don't need the template: a workspace keeps its document types in `.workbay/state.toml`.
+
 ## Trying a template
 
 ```sh

@@ -33,10 +33,27 @@ use crate::{decision_log, git, json_merge, plans, state, ui, workspace, worktree
 /// One change `wb upgrade` makes or reports.
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
-    Add { path: String, contents: Vec<u8> },
-    Update { path: String, contents: Vec<u8> },
-    Merge { path: String, contents: Vec<u8> },
-    Review { path: String, detail: String },
+    Add {
+        path: String,
+        contents: Vec<u8>,
+    },
+    Update {
+        path: String,
+        contents: Vec<u8>,
+    },
+    Merge {
+        path: String,
+        contents: Vec<u8>,
+    },
+    /// A file the workspace owns but never edited, given the template's new version.
+    Refresh {
+        path: String,
+        contents: Vec<u8>,
+    },
+    Review {
+        path: String,
+        detail: String,
+    },
 }
 
 impl Action {
@@ -45,6 +62,7 @@ impl Action {
             Action::Add { path, .. } => format!("added     {path}"),
             Action::Update { path, .. } => format!("updated   {path}"),
             Action::Merge { path, .. } => format!("merged    {path}"),
+            Action::Refresh { path, .. } => format!("updated   {path} (unedited)"),
             Action::Review { path, detail } if detail.is_empty() => format!("review    {path}"),
             Action::Review { path, detail } => format!("review    {path} ({detail})"),
         }
@@ -107,12 +125,17 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     let renderer = Renderer::new(template.clone(), layers.clone(), worktree_vars);
     let worktree_changes = worktree_files::refresh_all(&workspace, &renderer, Mode::DryRun)?;
 
+    let types = type_changes(
+        old_state.as_ref().map(|state| &state.types),
+        &template.types,
+    );
     if args.dry_run {
         return dry_run(
             &workspace,
             &template,
             &plan,
             &worktree_changes,
+            &types,
             log.as_ref(),
             &labels,
         );
@@ -139,23 +162,49 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
     };
     suggest_split(&workspace, &template, log.is_some());
 
-    if plan.actions.is_empty() && worktree_changes.is_empty() && split.is_empty() {
+    report(&plan, &types, &worktree_changes, &split, &labels);
+    Ok(())
+}
+
+/// What an upgrade did, after it did it.
+fn report(
+    plan: &Plan,
+    types: &[String],
+    worktree_changes: &[String],
+    split: &[String],
+    labels: &Labels,
+) {
+    if plan.actions.is_empty()
+        && worktree_changes.is_empty()
+        && split.is_empty()
+        && types.is_empty()
+    {
         println!("Already up to date (template {}).", labels.to);
-        return Ok(());
+        return;
     }
     for action in &plan.actions {
         println!("  {}", action.describe());
     }
-    for path in &worktree_changes {
+    for change in types {
+        println!("  type      {change}");
+    }
+    for path in worktree_changes {
         println!("  worktree  {path}");
     }
-    for path in &split {
+    for path in split {
         println!("  split     {} -> {path}", decision_log::LOG);
     }
-    println!(
-        "Upgraded from template {} to {}. Review with `git diff` and commit.",
-        labels.from, labels.to
-    );
+    if labels.from == labels.to {
+        println!(
+            "Upgraded to the current template {}. Review with `git diff` and commit.",
+            labels.to
+        );
+    } else {
+        println!(
+            "Upgraded from template {} to {}. Review with `git diff` and commit.",
+            labels.from, labels.to
+        );
+    }
     if !plan.diff.is_empty() {
         println!(
             "Template changes to reconcile by hand: {}/{}",
@@ -163,7 +212,6 @@ pub fn run(args: &UpgradeArgs) -> Result<()> {
             state::UPGRADE_DIFF
         );
     }
-    Ok(())
 }
 
 fn dry_run(
@@ -171,6 +219,7 @@ fn dry_run(
     template: &Template,
     plan: &Plan,
     worktree_changes: &[String],
+    types: &[String],
     log: Option<&Log>,
     labels: &Labels,
 ) -> Result<()> {
@@ -184,13 +233,20 @@ fn dry_run(
         }
         None => Vec::new(),
     };
-    if plan.actions.is_empty() && worktree_changes.is_empty() && split.is_empty() {
+    if plan.actions.is_empty()
+        && worktree_changes.is_empty()
+        && split.is_empty()
+        && types.is_empty()
+    {
         println!("Already up to date (template {}).", labels.to);
     } else {
         println!("Dry run: nothing was written. `wb upgrade` would make these changes:");
     }
     for action in &plan.actions {
         println!("  {}", action.describe());
+    }
+    for change in types {
+        println!("  type      {change}");
     }
     for path in worktree_changes {
         println!("  worktree  {path}");
@@ -206,6 +262,47 @@ fn dry_run(
     }
     suggest_split(workspace, template, log.is_some());
     Ok(())
+}
+
+/// How the template's document types differ from the ones the workspace recorded, one
+/// line per type: "clipping: strict false -> true", "meeting: added".
+fn type_changes(old: Option<&doc_types::Types>, new: &doc_types::Types) -> Vec<String> {
+    let empty = doc_types::Types::new();
+    let old = old.unwrap_or(&empty);
+    let mut changes = Vec::new();
+    for (name, doc_type) in new {
+        let Some(before) = old.get(name) else {
+            changes.push(format!("{name}: added, in {}/", doc_type.dir));
+            continue;
+        };
+        let mut fields = Vec::new();
+        if before.dir != doc_type.dir {
+            fields.push(format!("dir {} -> {}", before.dir, doc_type.dir));
+        }
+        if before.file_name != doc_type.file_name {
+            fields.push(format!(
+                "file_name {} -> {}",
+                before.file_name, doc_type.file_name
+            ));
+        }
+        if before.required != doc_type.required {
+            fields.push(format!(
+                "required [{}] -> [{}]",
+                before.required.join(", "),
+                doc_type.required.join(", ")
+            ));
+        }
+        if before.strict != doc_type.strict {
+            fields.push(format!("strict {} -> {}", before.strict, doc_type.strict));
+        }
+        if !fields.is_empty() {
+            changes.push(format!("{name}: {}", fields.join(", ")));
+        }
+    }
+    for name in old.keys().filter(|name| !new.contains_key(*name)) {
+        changes.push(format!("{name}: removed (its documents stay)"));
+    }
+    changes
 }
 
 /// `notes/decisions.md`, read for `--split-decisions`.
@@ -425,12 +522,8 @@ fn plan(
                          Fold anything worth keeping into the template (or list the file under \
                          `init_only` in it) before then.\n"
                     );
-                    plan.diff.push_str(&unified(
-                        &current,
-                        new_contents,
-                        &format!("workspace: {path}"),
-                        &format!("template {}: {path}", labels.to),
-                    ));
+                    plan.diff
+                        .push_str(&for_reading(&current, new_contents, path));
                     plan.diff.push('\n');
                     plan.actions.push(Action::Review {
                         path: path.clone(),
@@ -489,24 +582,27 @@ fn plan_owned(
     if old.is_some_and(|old| old == new) || current == new {
         return;
     }
-    let _ = writeln!(plan.diff, "### {path}");
+    // Nobody edited it since the template wrote it: nothing to keep, so take the new
+    // version (it shows in `git diff` before anyone commits it).
+    if old.is_some_and(|old| old == current) {
+        plan.actions.push(Action::Refresh {
+            path: path.to_owned(),
+            contents: new.to_vec(),
+        });
+        return;
+    }
+    let _ = writeln!(
+        plan.diff,
+        "### {path} (template {} -> {})",
+        labels.from, labels.to
+    );
     if let Some(old) = old {
-        plan.diff.push_str(&unified(
-            old,
-            new,
-            &format!("template {}: {path}", labels.from),
-            &format!("template {}: {path}", labels.to),
-        ));
+        plan.diff.push_str(&unified(old, new, path));
     } else {
         plan.diff.push_str(
             "(no baseline for this file; showing your copy against the current template)\n",
         );
-        plan.diff.push_str(&unified(
-            current,
-            new,
-            &format!("workspace: {path}"),
-            &format!("template {}: {path}", labels.to),
-        ));
+        plan.diff.push_str(&for_reading(current, new, path));
     }
     plan.diff.push('\n');
     plan.actions.push(Action::Review {
@@ -555,16 +651,21 @@ fn plan_merge(
                 },
             )
         };
+        // As values, not a patch: `git apply` takes the rest of upgrade.diff, and this
+        // one is a choice to make by hand.
         let _ = writeln!(
             plan.diff,
             "### {path}: \"{pointer}\" (changed in both the template and this workspace)"
         );
-        plan.diff.push_str(&unified(
-            show(&old_json).as_bytes(),
-            show(&new_json).as_bytes(),
-            &format!("template {}: {path}#{pointer}", labels.from),
-            &format!("template {}: {path}#{pointer}", labels.to),
-        ));
+        let _ = write!(
+            plan.diff,
+            "Template {}:\n{}Template {}:\n{}This workspace:\n{}",
+            labels.from,
+            show(&old_json),
+            labels.to,
+            show(&new_json),
+            show(&current_json)
+        );
         plan.diff.push('\n');
         plan.actions.push(Action::Review {
             path: path.to_owned(),
@@ -573,12 +674,43 @@ fn plan_merge(
     }
 }
 
-fn unified(old: &[u8], new: &[u8], old_label: &str, new_label: &str) -> String {
+/// A diff of the workspace's own copy against the template's, to read, not apply: applied,
+/// it would replace the workspace's edits. Indented, so `git apply` on upgrade.diff skips
+/// it.
+fn for_reading(workspace_copy: &[u8], template: &[u8], path: &str) -> String {
+    let diff = match (
+        std::str::from_utf8(workspace_copy),
+        std::str::from_utf8(template),
+    ) {
+        (Ok(ours), Ok(theirs)) => similar::TextDiff::from_lines(ours, theirs)
+            .unified_diff()
+            .context_radius(3)
+            .header(
+                &format!("this workspace: {path}"),
+                &format!("the template: {path}"),
+            )
+            .to_string(),
+        _ => "(binary file changed)\n".to_owned(),
+    };
+    let mut out =
+        String::from("(your copy against the template's; fold in what you want by hand)\n");
+    for line in diff.lines() {
+        out.push_str("    ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// A unified diff of `path` from `old` to `new`, with `a/` and `b/` headers so
+/// `git apply` takes it.
+fn unified(old: &[u8], new: &[u8], path: &str) -> String {
+    let (old_label, new_label) = (format!("a/{path}"), format!("b/{path}"));
     match (std::str::from_utf8(old), std::str::from_utf8(new)) {
         (Ok(old), Ok(new)) => similar::TextDiff::from_lines(old, new)
             .unified_diff()
             .context_radius(3)
-            .header(old_label, new_label)
+            .header(&old_label, &new_label)
             .to_string(),
         _ => "(binary file changed)\n".to_owned(),
     }
@@ -596,7 +728,8 @@ fn apply(root: &Path, actions: &[Action]) -> Result<()> {
     for action in actions {
         let (Action::Add { path, contents }
         | Action::Update { path, contents }
-        | Action::Merge { path, contents }) = action
+        | Action::Merge { path, contents }
+        | Action::Refresh { path, contents }) = action
         else {
             continue;
         };
@@ -628,7 +761,10 @@ fn append_upgrade_diff(root: &Path, labels: &Labels, diff: &str) -> Result<()> {
          #\n\
          # These are the template's changes to files this workspace owns. They were NOT applied.\n\
          # Bring each one into the workspace copy, keeping the workspace's own edits, then delete\n\
-         # this file. Changes to AGENTS.md and agent configuration need the user's approval.\n\n{diff}",
+         # this file. Changes to AGENTS.md and agent configuration need the user's approval.\n\
+         # `git apply --include=<path> .workbay/upgrade.diff` applies one file's change (all of\n\
+         # them without --include); it refuses where the workspace's edits overlap, so bring\n\
+         # those in by hand.\n\n{diff}",
         labels.from, labels.to
     );
     fs::write(&path, text).with_context(|| format!("couldn't write {}", path.display()))
@@ -716,7 +852,7 @@ mod tests {
         );
         assert!(plan.diff.contains("+added by template"), "{}", plan.diff);
         assert!(
-            plan.diff.contains("--- template t 1: owned.md"),
+            plan.diff.contains("--- a/owned.md\n+++ b/owned.md"),
             "{}",
             plan.diff
         );
@@ -727,6 +863,18 @@ mod tests {
         });
         let merged: serde_json::Value = serde_json::from_str(&merged.unwrap()).unwrap();
         assert_eq!(merged, serde_json::json!({"allow": ["a", "mine", "b"]}));
+    }
+
+    #[test]
+    fn owned_files_nobody_edited_take_the_new_version() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &[("owned.md", "v1\n")]);
+        let old = rendered(&[("owned.md", "v1\n")]);
+        let new = rendered(&[("owned.md", "v2\n")]);
+        let plan = plan(dir.path(), &classifier(), Some(&old), &new, &labels()).unwrap();
+        let described: Vec<String> = plan.actions.iter().map(Action::describe).collect();
+        assert_eq!(described, vec!["updated   owned.md (unedited)"]);
+        assert_eq!(plan.diff, "");
     }
 
     #[test]
@@ -761,7 +909,8 @@ mod tests {
             "review    settings.json (\"/model\")"
         );
         assert!(
-            plan.diff.contains("-\"a\"") && plan.diff.contains("+\"b\""),
+            plan.diff
+                .contains("Template t 1:\n\"a\"\nTemplate t 2:\n\"b\"\nThis workspace:\n\"mine\""),
             "{}",
             plan.diff
         );

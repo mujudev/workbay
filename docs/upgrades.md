@@ -50,7 +50,9 @@ If the file isn't valid JSON, workbay treats it as owned and writes the template
 
 ### upgrade.diff
 
-Changes to owned files land in `.workbay/upgrade.diff` as unified diffs between the old and new template, with instructions at the top. Fold each change into the workspace's copy, keeping your own edits, then delete the file. The default `AGENTS.md` tells agents to do this, with your approval for changes to `AGENTS.md` and agent configuration.
+Changes to owned files land in `.workbay/upgrade.diff` as unified diffs between the old and new template, with instructions at the top. Fold each change into the workspace's copy, keeping your own edits, then delete the file. `git apply --include=AGENTS.md .workbay/upgrade.diff` applies one file's change (all of them without `--include`); git refuses where your edits overlap the change, and those you bring in by hand. Sections that compare your own copy with the template's (a file with no baseline, or one the template has just started managing) are indented, so `git apply` skips them: applied, they'd replace your edits. A value in `.claude/settings.json` that both sides changed is shown as the three values (the template's old and new, and yours) for you to choose.
+
+An owned file the workspace never edited (still exactly what the template last wrote) isn't left to you: the upgrade applies the template's new version and lists it as `updated   AGENTS.md (unedited)`. Changes to the template's document types are listed too (`type      meeting: strict false -> true`). The default `AGENTS.md` tells agents to do this, with your approval for changes to `AGENTS.md` and agent configuration.
 
 Later upgrades append to the file rather than replace it, so nothing is lost if you upgrade twice before reconciling. While the file exists, `wb brief` and `wb doctor` remind you about it.
 

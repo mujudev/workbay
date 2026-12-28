@@ -619,10 +619,16 @@ fn find_files(name: &str, lookup: Lookup) -> Result<(Source, SourceFiles)> {
             return Ok((Source::User(dir), files));
         }
     }
-    match builtin_files(name) {
-        Some(files) => Ok((Source::Builtin, files)),
-        None => bail!("no template named '{name}' (see `wb template ls`)"),
+    if let Some(files) = builtin_files(name) {
+        return Ok((Source::Builtin, files));
     }
+    let dir = config::templates_dir()?.join(name);
+    bail!(
+        "no template named '{name}': templates of yours live in {} (a team's can be cloned \
+         there: `git clone <url> {}`); `wb template ls` lists the ones you have",
+        dir.display(),
+        dir.display()
+    )
 }
 
 fn builtin_files(name: &str) -> Option<SourceFiles> {
