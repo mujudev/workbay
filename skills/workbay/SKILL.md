@@ -41,6 +41,7 @@ A plan argument is its file name, the slug after the date (`fix-login`), or a un
 | `wb status --by-plan --json` | Each plan's state (`waiting_on_you`, `ready_for_review`, `blocked`, `idle`, `active`, `draft`) and worktrees, most urgent first |
 | `wb repo ls --json`, `wb wt ls --json`, `wb plan ls --json` | List repos, worktrees, or open plans (`--all` for every plan) |
 | `wb plan show <plan> --json` | A plan's frontmatter, open steps, and whole progress log |
+| `wb plan set <plan> status=active owner=<you>`, `wb plan step <plan> <n>` | Change plan fields (status, owner, waiting_on, task, pr) and check off steps, instead of editing the YAML |
 | `wb worktree rm <repo> <worktree>` | Remove one worktree; refuses when work would be lost |
 | `wb sync [<repo>...]` | Clone missing repos, fetch the rest, and fast-forward clean main clones |
 | `wb cd <repo>[/<worktree>]` | Print the path of a clone, a worktree, or any workspace directory |

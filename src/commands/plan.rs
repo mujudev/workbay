@@ -48,6 +48,8 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
             }
             None => note(&workspace, None, plan, author.as_deref()),
         },
+        PlanCommand::Set { args } => set(&workspace, args),
+        PlanCommand::Step { args, undo } => step(&workspace, args, *undo),
         PlanCommand::Done {
             plan,
             abandoned,
@@ -216,6 +218,99 @@ fn note(
     Ok(())
 }
 
+/// The keys `wb plan set` takes.
+const SETTABLE: [&str; 5] = ["status", "owner", "waiting_on", "task", "pr"];
+
+fn set(workspace: &Workspace, args: &[String]) -> Result<()> {
+    let (query, pairs) = match args.split_first() {
+        Some((first, rest)) if !first.contains('=') => (Some(first.as_str()), rest),
+        _ => (None, args),
+    };
+    if pairs.is_empty() {
+        bail!("say what to set, as key=value: wb plan set <plan> status=active");
+    }
+    let mut changes: Vec<(&str, &str)> = Vec::new();
+    for pair in pairs {
+        let Some((key, value)) = pair.split_once('=') else {
+            bail!("'{pair}' isn't key=value");
+        };
+        let value = value.trim();
+        match key.trim() {
+            "status" if matches!(value, "done" | "abandoned") => bail!(
+                "finish a plan with `wb plan done` (or `--abandoned`): it also logs it and runs your hooks"
+            ),
+            "status" if !matches!(value, "draft" | "active" | "blocked") => {
+                bail!("status must be draft, active, or blocked, not '{value}'")
+            }
+            key if SETTABLE.contains(&key) => changes.push((key, value)),
+            key => bail!("can't set '{key}'; the keys are {}", SETTABLE.join(", ")),
+        }
+    }
+    let plan = find_or_here(workspace, query)?;
+    let dir = std::env::current_dir()?;
+    let worktree = plan_state::worktree_at(workspace, &dir);
+    let branch = worktree
+        .as_ref()
+        .and_then(|(_, _, path)| git::current_branch(path).ok().flatten());
+    let here = worktree.as_ref().map(|(repo, relative, _)| plans::Here {
+        repo,
+        worktree: relative,
+        branch: branch.as_deref(),
+    });
+    edit(workspace, &plan, |text| {
+        let mut text = text.to_owned();
+        for (key, value) in &changes {
+            text = if *key == "pr" {
+                plans::set_repo_field(&text, here.as_ref(), "pr", value)?
+            } else {
+                plans::set_field(&text, key, value)?
+            };
+        }
+        plans::set_field(&text, "updated", &plans::today())
+    })?;
+    let shown: Vec<String> = changes.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    ui::note(format_args!(
+        "set {} in notes/plans/{}",
+        shown.join(", "),
+        plan.file_name
+    ));
+    Ok(())
+}
+
+fn step(workspace: &Workspace, args: &[String], undo: bool) -> Result<()> {
+    let (query, selector) = match args {
+        [plan, selector] => (Some(plan.as_str()), selector.as_str()),
+        [selector] => {
+            // A plan's name alone is a forgotten step, not text to look for.
+            if plans::load_all(&workspace.root)?
+                .iter()
+                .any(|known| plans::names(known, selector))
+            {
+                bail!("say which step: `wb plan step {selector} <number or text>`");
+            }
+            (None, selector.as_str())
+        }
+        _ => bail!("say which step: `wb plan step [plan] <number or text>`"),
+    };
+    let plan = find_or_here(workspace, query)?;
+    let mut chosen = String::new();
+    edit(workspace, &plan, |text| {
+        let (text, step) = plans::set_step(text, selector, !undo)?;
+        chosen = step;
+        if plans::has_frontmatter(&text) {
+            plans::set_field(&text, "updated", &plans::today())
+        } else {
+            Ok(text)
+        }
+    })?;
+    let verb = if undo { "unchecked" } else { "checked off" };
+    ui::note(format_args!(
+        "{verb} \"{chosen}\" in notes/plans/{}",
+        plan.file_name
+    ));
+    Ok(())
+}
+
 fn done(
     workspace: &Workspace,
     query: Option<&str>,
@@ -250,13 +345,30 @@ fn done(
     let mut outcome_empty = false;
     edit(workspace, &plan, |text| {
         outcome_empty = outcome_is_empty(workspace, text);
-        let text = plans::set_field(text, "status", status)?;
+        let mut text = plans::set_field(text, "status", status)?;
+        // A finished plan waits on nothing.
+        if plan
+            .meta
+            .waiting_on
+            .as_deref()
+            .is_some_and(|w| !w.is_empty())
+        {
+            text = plans::set_field(&text, "waiting_on", "")?;
+        }
         let text = plans::set_field(&text, "updated", &entry.date)?;
         Ok(plans::append_log(&text, &entry))
     })?;
     plan_state::record_logged(workspace, &plan.file_name, &entry.date);
     let relative = format!("notes/plans/{}", plan.file_name);
     ui::note(format_args!("marked {relative} {status}"));
+    if !plan.open_steps.is_empty() {
+        let count = plan.open_steps.len();
+        let noun = if count == 1 { "step" } else { "steps" };
+        ui::note(format_args!(
+            "{count} open {noun} left unchecked: {}; check them off with `wb plan step`, or write down why they were dropped",
+            plan.open_steps.join("; ")
+        ));
+    }
     if outcome_empty {
         ui::note(format_args!(
             "fill in its {} section: what shipped, what changed from the plan, and follow-ups",
@@ -452,6 +564,7 @@ struct Shown<'a> {
     #[serde(flatten)]
     meta: &'a plans::Meta,
     open_steps: &'a [String],
+    steps: &'a [plans::Step],
     log: &'a [LogEntry],
     problem: Option<&'a str>,
 }
@@ -465,6 +578,7 @@ fn show(workspace: &Workspace, query: Option<&str>, log: usize, json: bool) -> R
             title: &plan.title,
             meta: &plan.meta,
             open_steps: &plan.open_steps,
+            steps: &plan.steps,
             log: &plan.log,
             problem: plan.problem.as_deref(),
         };
@@ -515,12 +629,14 @@ fn show(workspace: &Workspace, query: Option<&str>, log: usize, json: bool) -> R
             &worktrees,
         ));
     }
+    // Numbered as `wb plan step` counts them, done steps included.
     out.push_str("\nOpen steps:\n");
-    if plan.open_steps.is_empty() {
+    let open: Vec<&plans::Step> = plan.steps.iter().filter(|step| !step.done).collect();
+    if open.is_empty() {
         out.push_str("- none\n");
     }
-    for step in &plan.open_steps {
-        let _ = writeln!(out, "- [ ] {step}");
+    for step in open {
+        let _ = writeln!(out, "{}. [ ] {}", step.number, step.text);
     }
     let shown = plan.log.len().min(log);
     let _ = writeln!(

@@ -90,6 +90,20 @@ Examples:
   wb plan show fix-login            status, worktrees, open steps, latest log entries
   wb plan show fix-login --json     everything, for scripts and agents";
 
+const PLAN_SET_EXAMPLES: &str = "\
+Examples:
+  wb plan set fix-login status=active owner=claude
+  wb plan set fix-login waiting_on=review pr=https://github.com/acme/api/pull/42
+  wb plan set fix-login waiting_on=          clear it
+  wb plan set waiting_on=ci                  inside a worktree: its plan";
+
+const PLAN_STEP_EXAMPLES: &str = "\
+Examples:
+  wb plan step fix-login 2            the second step
+  wb plan step fix-login \"parser\"     the step whose text contains \"parser\"
+  wb plan step fix-login 2 --undo     uncheck it
+  wb plan step 3                      inside a worktree: its plan";
+
 const PLAN_DONE_EXAMPLES: &str = "\
 Examples:
   wb plan done fix-login
@@ -526,6 +540,35 @@ pub enum PlanCommand {
         /// Who's writing: a person, or the agent's name.
         #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
         author: Option<String>,
+    },
+    /// Set fields in a plan's frontmatter, and its `updated` date.
+    ///
+    /// Keys: `status` (draft, active, or blocked; `wb plan done` finishes a plan), `owner`,
+    /// `waiting_on` (you, review, ci, or another plan), `task`, and `pr`, which goes in the
+    /// `repos:` entry of the worktree you're in (or the plan's only entry). An empty value
+    /// clears a field. Inside a worktree a plan claims, the plan can be left out.
+    #[command(
+        after_help = PLAN_SET_EXAMPLES,
+        override_usage = "wb plan set [PLAN] <KEY=VALUE>..."
+    )]
+    Set {
+        /// The plan (optional inside its worktree), then KEY=VALUE pairs.
+        #[arg(value_name = "PLAN | KEY=VALUE", required = true)]
+        args: Vec<String>,
+    },
+    /// Check off a step in a plan's Steps section, by number or by its text.
+    #[command(
+        after_help = PLAN_STEP_EXAMPLES,
+        override_usage = "wb plan step [PLAN] <STEP> [--undo]"
+    )]
+    Step {
+        /// The plan (optional inside its worktree), then the step: its number, counting
+        /// from 1, or text only it contains.
+        #[arg(value_name = "PLAN | STEP", required = true, num_args = 1..=2)]
+        args: Vec<String>,
+        /// Uncheck it instead.
+        #[arg(long)]
+        undo: bool,
     },
     /// Mark a plan done (or abandoned), log it, and set its `updated` date.
     ///

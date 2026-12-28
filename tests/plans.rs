@@ -85,7 +85,7 @@ fn notes_go_to_the_progress_log_with_an_author() {
         .success()
         .stdout(
             contains("# Fix login")
-                .and(contains("- [ ] First step"))
+                .and(contains("1. [ ] First step"))
                 .and(contains("latest 2 of 4"))
                 .and(contains("(Test): Reviewed"))
                 .and(contains("Found the bug").not()),
@@ -594,4 +594,200 @@ fn the_suggested_plan_name_is_unambiguous() {
         .args(["worktree", "new", "app", "fix-login", "--plan", &suggested])
         .assert()
         .success();
+}
+
+#[test]
+fn plan_set_changes_fields_without_hand_edits() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args([
+            "plan",
+            "set",
+            "fix-login",
+            "status=active",
+            "owner=claude",
+            "waiting_on=review",
+        ])
+        .assert()
+        .success()
+        .stderr(contains("status=active"));
+    let text = read(&plan);
+    // Comments survive, like with every plan edit.
+    assert!(text.contains("status: active           # draft"), "{text}");
+    assert!(text.contains("owner: claude"), "{text}");
+    assert!(text.contains("waiting_on: review"), "{text}");
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "waiting_on="])
+        .assert()
+        .success();
+    assert!(read(&plan).contains("waiting_on:  "), "{}", read(&plan));
+
+    for (args, expected) in [
+        (vec!["fix-login", "status=done"], "wb plan done"),
+        (
+            vec!["fix-login", "status=finished"],
+            "draft, active, or blocked",
+        ),
+        (
+            vec!["fix-login", "colour=red"],
+            "status, owner, waiting_on, task, pr",
+        ),
+        (vec!["fix-login"], "key=value"),
+    ] {
+        let mut all = vec!["plan", "set"];
+        all.extend(args);
+        env.wb(&root)
+            .args(&all)
+            .assert()
+            .failure()
+            .stderr(contains(expected));
+    }
+}
+
+#[test]
+fn plan_set_pr_records_the_worktrees_pull_request() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    for topic in ["one", "two"] {
+        env.wb(&root)
+            .args(["worktree", "new", "app", topic, "--plan", "fix-login"])
+            .assert()
+            .success();
+    }
+    // Two worktrees: from the root, it can't tell which.
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "pr=https://example.com/pr/1"])
+        .assert()
+        .failure()
+        .stderr(contains("inside the worktree"));
+    env.wb(&root.join("worktrees/app/two"))
+        .args(["plan", "set", "pr=https://example.com/pr/2"])
+        .assert()
+        .success();
+    let parsed = env.json(&root, &["plan", "show", "fix-login", "--json"]);
+    assert_eq!(
+        parsed["repos"][1]["pr"],
+        "https://example.com/pr/2",
+        "{}",
+        read(&plan)
+    );
+    assert!(parsed["repos"][0]["pr"].is_null());
+}
+
+#[test]
+fn plan_step_checks_off_steps() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let text = read(&plan).replace(
+        "- [ ] First step",
+        "- [ ] Write a test\n- [ ] Fix the parser\n- [ ] Write docs",
+    );
+    fs::write(&plan, text).unwrap();
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "2"])
+        .assert()
+        .success()
+        .stderr(contains("checked off \"Fix the parser\""));
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "docs"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "parser", "--undo"])
+        .assert()
+        .success();
+    let text = read(&plan);
+    assert!(
+        text.contains("- [ ] Write a test\n- [ ] Fix the parser\n- [x] Write docs"),
+        "{text}"
+    );
+    for (step, expected) in [
+        ("e", "matches 2 steps"),
+        ("9", "has 3 steps"),
+        ("nope", "no step"),
+    ] {
+        env.wb(&root)
+            .args(["plan", "step", "fix-login", step])
+            .assert()
+            .failure()
+            .stderr(contains(expected));
+    }
+}
+
+#[test]
+fn plan_done_clears_waiting_on_and_mentions_open_steps() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "waiting_on=review"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["plan", "done", "fix-login"])
+        .assert()
+        .success()
+        .stderr(contains("1 open step").and(contains("First step")));
+    let parsed = env.json(&root, &["plan", "show", "fix-login", "--json"]);
+    assert!(parsed["waiting_on"].is_null(), "{}", read(&plan));
+}
+
+#[test]
+fn plan_set_pr_finds_an_entry_written_by_hand() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix"])
+        .assert()
+        .success();
+    // An entry written by hand, with the branch only.
+    let text = read(&plan).replace(
+        "  - repo: <repo>\n    branch: <branch>\n    worktree: worktrees/<repo>/<topic>\n",
+        "  - branch: tester/fix\n",
+    );
+    fs::write(&plan, text).unwrap();
+    env.wb(&root.join("worktrees/app/fix"))
+        .args(["plan", "set", "pr=https://example.com/pr/9"])
+        .assert()
+        .success();
+    let parsed = env.json(&root, &["plan", "show", "fix-login", "--json"]);
+    assert_eq!(
+        parsed["repos"][0]["pr"],
+        "https://example.com/pr/9",
+        "{}",
+        read(&plan)
+    );
+}
+
+#[test]
+fn step_numbers_match_what_show_prints() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let text = read(&plan).replace(
+        "- [ ] First step",
+        "- [x] Done already\n- [ ] Next up\n- [ ] Later",
+    );
+    fs::write(&plan, text).unwrap();
+    env.wb(&root)
+        .args(["plan", "show", "fix-login"])
+        .assert()
+        .success()
+        .stdout(contains("2. [ ] Next up").and(contains("3. [ ] Later")));
+    let parsed = env.json(&root, &["plan", "show", "fix-login", "--json"]);
+    assert_eq!(parsed["steps"][0]["number"], 1);
+    assert_eq!(parsed["steps"][0]["done"], true);
+    // A step that's already checked off is an error, not a silent no-op.
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "1"])
+        .assert()
+        .failure()
+        .stderr(contains("already checked off"));
+    // Text matches the open steps first: "done" is in a done step and an open one.
+    let text = read(&plan).replace("- [ ] Later", "- [ ] Done later");
+    fs::write(&plan, text).unwrap();
+    env.wb(&root)
+        .args(["plan", "step", "fix-login", "done"])
+        .assert()
+        .success()
+        .stderr(contains("checked off \"Done later\""));
 }

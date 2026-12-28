@@ -947,3 +947,22 @@ fn personal_prefixes_cost_one_gh_call_and_cover_existing_branches() {
         "{settings}"
     );
 }
+
+#[test]
+fn worktrees_only_pre_approve_pushing_branches_wb_created() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    // fix-login was created by wb: pushing it needs no prompt.
+    let created = read(&root.join("worktrees/app/fix-login/.claude/settings.local.json"));
+    assert!(
+        created.contains("Bash(git push origin tester/fix-login)"),
+        "{created}"
+    );
+    // feature/x already existed upstream (a shared branch): pushing it asks.
+    env.wb(&root)
+        .args(["worktree", "new", "app", "feature/x"])
+        .assert()
+        .success();
+    let shared = read(&root.join("worktrees/app/feature-x/.claude/settings.local.json"));
+    assert!(!shared.contains("feature/x"), "{shared}");
+}

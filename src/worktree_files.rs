@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use crate::config::Config;
 use crate::template::{Rendered, Template};
 use crate::workspace::Workspace;
-use crate::{git, json_merge, state, ui, workspace};
+use crate::{git, json_merge, records, state, ui, workspace};
 
 const EXCLUDE_HEADER: &str = "# Worktree files written by workbay (see the workspace template)";
 
@@ -66,11 +66,17 @@ impl Renderer {
 
     pub fn render(&self, workspace: &Workspace, target: &Target<'_>) -> Result<Rendered> {
         let mut vars = self.vars.clone();
+        // The branch, only when `wb worktree new` created it: settings can pre-approve
+        // pushing that, but not a shared branch checked out as is.
+        let created = records::get(workspace, target.repo, records::CREATED, target.path)
+            .filter(|branch| branch == target.branch)
+            .unwrap_or_default();
         for (key, value) in [
             ("workspace_root", workspace.root.display().to_string()),
             ("repo", target.repo.to_owned()),
             ("branch", target.branch.to_owned()),
             ("worktree", workspace.relative(target.path)),
+            ("created_branch", created),
         ] {
             vars.insert(key.to_owned(), toml::Value::from(value));
         }

@@ -77,10 +77,12 @@ As the work goes, log it:
 
 ```sh
 wb plan note fix-rounding "Rounding fixed for EUR; next: the other currencies"
+wb plan step fix-rounding 1  # check off the first step (or by its text)
+wb plan set fix-rounding waiting_on=review pr=https://github.com/acme/billing-api/pull/42
 wb plan show fix-rounding    # status, worktrees, open steps, latest log entries
 ```
 
-`wb plan note` appends a dated entry to the plan's progress log, with an author: `--author`, else `WORKBAY_AUTHOR`, else git's `user.name`. Agents pass their own name; the Claude Code layer sets `WORKBAY_AUTHOR=claude`. It also sets the plan's `updated` date. The frontmatter's `owner` and `waiting_on` (you, review, ci, or another plan) say who drives the plan and what it's waiting for.
+`wb plan note` appends a dated entry to the plan's progress log, with an author: `--author`, else `WORKBAY_AUTHOR`, else git's `user.name`. Agents pass their own name; the Claude Code layer sets `WORKBAY_AUTHOR=claude`. It also sets the plan's `updated` date. The frontmatter's `owner` and `waiting_on` (you, review, ci, or another plan) say who drives the plan and what it's waiting for; `wb plan set` changes them, and `status`, `task`, and the worktree's `pr`, without editing the YAML by hand.
 
 Other ways to start a worktree:
 
@@ -208,7 +210,7 @@ wb clean --dry-run           # which worktrees are finished, and why
 wb clean
 ```
 
-`wb plan done` sets the plan's `status`, logs it, and reminds you to fill in its Outcome section. Plans stay where they are, so links to them keep working.
+`wb plan done` sets the plan's `status`, clears `waiting_on`, logs it, and reminds you to fill in its Outcome section and about steps left unchecked. Plans stay where they are, so links to them keep working.
 
 `wb clean` removes every worktree whose work is finished: the plan that records it is done or abandoned, its merged pull request holds all its commits (it asks GitHub through `gh`, unless `--offline`), or its pushed branch is already in the default branch, even after the remote deleted it. A plan counts only for the worktrees its `repos:` block names by path, or by branch in the same repo. To remove one worktree, use `wb worktree rm billing-api fix-rounding`.
 

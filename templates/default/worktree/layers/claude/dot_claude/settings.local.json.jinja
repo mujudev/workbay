@@ -1,5 +1,5 @@
 {% set root = workspace_root | replace("\\", "\\\\") | replace('"', '\\"') %}
-{% set own_branch = branch | replace("\\", "\\\\") | replace('"', '\\"') %}
+{% set own_branch = created_branch | replace("\\", "\\\\") | replace('"', '\\"') %}
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
@@ -117,9 +117,10 @@
       "Bash(make)",
       "Bash(just *)",
       "Bash(wb *)",
-{# This worktree's branch, whatever its prefix, and your prefix: this file is written
-   on each machine, unlike the workspace's settings. #}
-{% if branch %}
+{# The branch wb created for this worktree (whatever its prefix; never a shared branch
+   checked out as is), and your prefix: this file is written on each machine, unlike the
+   workspace's settings. #}
+{% if created_branch %}
       "Bash(git push -u origin {{ own_branch }})",
       "Bash(git push origin {{ own_branch }})",
 {% endif %}

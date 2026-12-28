@@ -41,7 +41,7 @@ fn brief_in_a_worktree_focuses_on_the_plan_that_owns_it() {
         &format!("Workspace demo at {}", root.display()),
         &format!("notes/plans/{stem}.md [active"),
         "Fix login",
-        "- [ ] First step",
+        "1. [ ] First step",
         "(claude): Found the bug",
         "(claude): Wrote a failing test",
         &format!("wb plan note {stem} \"<what it did; what's next>\""),
@@ -133,7 +133,7 @@ fn brief_and_status_agree_on_who_owns_a_worktree() {
     let owner = rows[1]["plan"].as_str().unwrap();
     assert!(owner.ends_with("fix-login.md (draft)"), "{rows}");
     let brief = env.stdout(&root.join("worktrees/app/fix-login"), &["brief"]);
-    assert!(brief.contains("- [ ] First step"), "{brief}");
+    assert!(brief.contains("1. [ ] First step"), "{brief}");
     assert!(!brief.contains("No plan claims"), "{brief}");
 }
 

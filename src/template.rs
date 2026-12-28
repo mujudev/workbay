@@ -939,6 +939,7 @@ mod tests {
             ("repo", "api"),
             ("branch", "me/fix"),
             ("worktree", "worktrees/api/fix"),
+            ("created_branch", "me/fix"),
         ] {
             vars.insert(key.to_owned(), toml::Value::from(value));
         }
@@ -1111,6 +1112,7 @@ mod tests {
                                 ("repo", "api"),
                                 ("branch", "me/fix"),
                                 ("worktree", "worktrees/api/fix"),
+                                ("created_branch", "me/fix"),
                             ] {
                                 vars.insert(key.to_owned(), toml::Value::from(value));
                             }

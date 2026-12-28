@@ -206,9 +206,10 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
         field(plan.meta.waiting_on.as_deref())
     );
     if !plan.open_steps.is_empty() {
-        out.push_str("  Open steps:\n");
-        for step in &plan.open_steps {
-            let _ = writeln!(out, "  - [ ] {step}");
+        // Numbered as `wb plan step` counts them.
+        out.push_str("  Open steps (`wb plan step <n>` checks one off):\n");
+        for step in plan.steps.iter().filter(|step| !step.done) {
+            let _ = writeln!(out, "  {}. [ ] {}", step.number, step.text);
         }
     }
     if !plan.log.is_empty() {

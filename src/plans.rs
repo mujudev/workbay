@@ -33,6 +33,8 @@ pub struct Plan {
     pub problem: Option<String>,
     /// Unchecked items in the Steps section.
     pub open_steps: Vec<String>,
+    /// Every checkbox in the Steps section, numbered from 1 the way `wb plan step` counts.
+    pub steps: Vec<Step>,
     /// Entries in the Progress log section, oldest first.
     pub log: Vec<LogEntry>,
     /// List items in the Progress log section that aren't entries (a missing or wrong
@@ -319,6 +321,7 @@ pub fn parse(file_name: String, text: &str) -> Plan {
         meta,
         problem,
         open_steps: open_steps(body),
+        steps: steps(body),
         log: log_entries(body),
         bad_log_lines: bad_log_lines(body),
     }
@@ -360,6 +363,40 @@ fn is_heading(line: &str, heading: &str) -> bool {
 
 fn is_section_break(line: &str) -> bool {
     line.starts_with("## ") || line.starts_with("# ")
+}
+
+/// One checkbox in a plan's Steps section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Step {
+    pub number: usize,
+    pub done: bool,
+    pub text: String,
+}
+
+/// A checkbox line's state and text: `- [ ] text` or `- [x] text`.
+fn checkbox(line: &str) -> Option<(bool, &str)> {
+    let item = line.trim_start();
+    if let Some(rest) = item.strip_prefix("- [ ]") {
+        Some((false, rest.trim()))
+    } else {
+        item.strip_prefix("- [x]")
+            .or_else(|| item.strip_prefix("- [X]"))
+            .map(|rest| (true, rest.trim()))
+    }
+}
+
+fn steps(body: &str) -> Vec<Step> {
+    section(body, STEPS_HEADING)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|line| checkbox(line))
+        .enumerate()
+        .map(|(i, (done, text))| Step {
+            number: i + 1,
+            done,
+            text: text.to_owned(),
+        })
+        .collect()
 }
 
 fn open_steps(body: &str) -> Vec<String> {
@@ -674,6 +711,156 @@ pub fn add_repo(text: &str, repo: &str, branch: &str, worktree: &str) -> Result<
         bail!("couldn't record the worktree in the plan's `repos:` block automatically");
     }
     Ok(Some(updated))
+}
+
+/// Checks off (or with `done = false`, unchecks) one item of the Steps section, chosen by
+/// its number (counting every checkbox, from 1) or by text that only it contains (case
+/// ignored). Returns the new text and the step's text.
+pub fn set_step(text: &str, selector: &str, done: bool) -> Result<(String, String)> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let (body_start, _) = frontmatter_bounds(&lines).unwrap_or((0, 0));
+    let Some(heading) =
+        (body_start..lines.len()).find(|&i| is_heading(lines[i].trim_end(), STEPS_HEADING))
+    else {
+        bail!("the plan has no `## {STEPS_HEADING}` section");
+    };
+    let end = (heading + 1..lines.len())
+        .find(|&i| is_section_break(lines[i]))
+        .unwrap_or(lines.len());
+    let items: Vec<(usize, bool, String)> = (heading + 1..end)
+        .filter_map(|i| checkbox(lines[i]).map(|(checked, step)| (i, checked, step.to_owned())))
+        .collect();
+    let state = |checked: bool| {
+        if checked {
+            "checked off"
+        } else {
+            "not checked off"
+        }
+    };
+    let chosen = if let Ok(number) = selector.trim().parse::<usize>() {
+        match number.checked_sub(1).and_then(|index| items.get(index)) {
+            Some((_, checked, step)) if *checked == done => {
+                bail!("step {number} (\"{step}\") is already {}", state(done))
+            }
+            Some((index, _, step)) => (*index, step.clone()),
+            None => bail!(
+                "the plan has {} steps; pick one by number (1 to {}, as `wb plan show` numbers them) or by its text",
+                items.len(),
+                items.len()
+            ),
+        }
+    } else {
+        // Among the steps this would change first, so a word in one open step works even
+        // when a done step has it too.
+        let needle = selector.trim().to_lowercase();
+        let matches = |want: bool| -> Vec<&(usize, bool, String)> {
+            items
+                .iter()
+                .filter(|(_, checked, step)| {
+                    *checked == want && step.to_lowercase().contains(&needle)
+                })
+                .collect()
+        };
+        match matches(!done).as_slice() {
+            [(index, _, step)] => (*index, step.clone()),
+            [] => match matches(done).as_slice() {
+                [] => bail!("no step contains '{selector}' (see `wb plan show`)"),
+                [(_, _, step), ..] => bail!("\"{step}\" is already {}", state(done)),
+            },
+            many => bail!(
+                "'{selector}' matches {} steps; use more of the text, or the step's number",
+                many.len()
+            ),
+        }
+    };
+    let (index, step) = chosen;
+    let line = lines[index];
+    let at = line.find("- [").expect("steps start with a checkbox");
+    let mark = if done { "x" } else { " " };
+    let updated = format!("{}- [{mark}]{}", &line[..at], &line[at + 5..]);
+    let mut out = String::new();
+    for (i, original) in lines.iter().enumerate() {
+        out.push_str(if i == index { &updated } else { original });
+    }
+    Ok((out, step))
+}
+
+/// The worktree an edit is for: its repo, its path in the workspace, and its branch.
+pub struct Here<'a> {
+    pub repo: &'a str,
+    pub worktree: &'a str,
+    pub branch: Option<&'a str>,
+}
+
+/// Sets `key` in one entry of the `repos:` block: the one for the worktree `here` (matched
+/// as `Plan::claims` matches, by path or by branch), else the plan's only entry. Adds the
+/// key to the entry if it isn't there.
+pub fn set_repo_field(
+    text: &str,
+    here: Option<&Here<'_>>,
+    key: &str,
+    value: &str,
+) -> Result<String> {
+    let current = parse("plan.md".to_owned(), text);
+    if let Some(problem) = current.problem {
+        bail!("can't edit the plan's frontmatter: {problem}");
+    }
+    let entries = current.meta.repos.unwrap_or_default();
+    let by_path = here.and_then(|here| {
+        entries.iter().position(|entry| {
+            entry
+                .worktree
+                .as_deref()
+                .is_some_and(|w| w.trim_end_matches('/') == here.worktree)
+        })
+    });
+    let by_branch = here.and_then(|here| {
+        entries.iter().position(|entry| {
+            here.branch.is_some()
+                && entry.branch.as_deref() == here.branch
+                && entry.repo.as_deref().is_none_or(|r| r == here.repo)
+        })
+    });
+    let index = by_path
+        .or(by_branch)
+        .or_else(|| (entries.len() == 1).then_some(0));
+    let Some(index) = index else {
+        bail!(
+            "the plan has {} worktree entries; run it inside the worktree this is for",
+            entries.len()
+        );
+    };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let (_, close) = frontmatter_bounds(&lines).context("the plan has no YAML frontmatter")?;
+    let repos_at = (1..close)
+        .find(|&i| lines[i].starts_with("repos:"))
+        .context("the plan has no `repos:` block")?;
+    let block_end = (repos_at + 1..close)
+        .find(|&i| !lines[i].starts_with([' ', '\t', '-']))
+        .unwrap_or(close);
+    let starts: Vec<usize> = (repos_at + 1..block_end)
+        .filter(|&i| lines[i].trim_start().starts_with('-'))
+        .collect();
+    let (Some(&start), entry_end) = (
+        starts.get(index),
+        starts.get(index + 1).copied().unwrap_or(block_end),
+    ) else {
+        bail!("couldn't find the worktree's entry in the `repos:` block");
+    };
+    let mut out: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+    if let Some(at) = (start..entry_end).find(|&i| is_item_key(lines[i], key)) {
+        out[at] = replace_value(lines[at], key, value);
+    } else {
+        let dash = lines[start].len() - lines[start].trim_start().len();
+        let indent = " ".repeat(dash + 2);
+        out.insert(entry_end, format!("{indent}{}\n", field_line(key, value)));
+    }
+    let updated = out.concat();
+    let check = parse("plan.md".to_owned(), &updated);
+    if check.problem.is_some() {
+        bail!("couldn't set `{key}` in the plan's `repos:` block automatically");
+    }
+    Ok(updated)
 }
 
 fn is_item_key(line: &str, key: &str) -> bool {
@@ -1056,6 +1243,27 @@ Body.
         let err = format!("{:#}", resolve(&plans, "fix-logn").unwrap_err());
         assert!(err.contains("did you mean `fix-login`"), "{err}");
         assert!(resolve(&plans, "zzz").is_err());
+    }
+
+    #[test]
+    fn set_repo_field_fills_or_adds_the_key_in_the_right_entry() {
+        let here = |worktree| Here {
+            repo: "x",
+            worktree,
+            branch: None,
+        };
+        let text = "---\nrepos:\n  - repo: app\n    worktree: worktrees/app/a\n  - repo: web\n    worktree: worktrees/web/b\n    pr:   # url\n---\n# T\n";
+        let out =
+            set_repo_field(text, Some(&here("worktrees/app/a")), "pr", "https://x/1").unwrap();
+        assert!(
+            out.contains("    worktree: worktrees/app/a\n    pr: https://x/1\n  - repo: web"),
+            "{out}"
+        );
+        let out =
+            set_repo_field(&out, Some(&here("worktrees/web/b")), "pr", "https://x/2").unwrap();
+        assert!(out.contains("    pr: https://x/2 # url\n"), "{out}");
+        assert!(set_repo_field(&out, None, "pr", "x").is_err());
+        assert!(set_repo_field(&out, Some(&here("worktrees/nope")), "pr", "x").is_err());
     }
 
     #[test]

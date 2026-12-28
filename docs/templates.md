@@ -60,6 +60,7 @@ Worktree files belong to workbay, not the repo:
 | `workspace_root` | Worktree files only: the workspace's absolute path. |
 | `repo`, `branch` | Worktree files only: the worktree's repo and branch (`""` when detached). |
 | `worktree` | Worktree files only: the worktree's path in the workspace, like `worktrees/api/fix-login`. |
+| `created_branch` | Worktree files only: the branch, when `wb worktree new` created it; `""` for a branch that already existed (a shared branch, or a pull request's), so settings can pre-approve pushing only branches the worktree owns. |
 
 An undefined variable is an error, so typos don't render as empty strings. Test optional ones with `{% if team is defined %}`.
 

@@ -13,6 +13,8 @@ use crate::workspace::{self, Workspace};
 
 pub const LOGGED: &str = "logged";
 pub const REMINDED: &str = "reminded";
+/// The branch `wb worktree new` created for a worktree (not one that already existed).
+pub const CREATED: &str = "created";
 
 /// The record `name` for the worktree at `path` of `repo`, if there is one.
 pub fn get(workspace: &Workspace, repo: &str, name: &str, path: &Path) -> Option<String> {

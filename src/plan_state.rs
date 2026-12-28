@@ -3,7 +3,7 @@
 //! review, blocked, idle. Used by `wb status --by-plan` and `wb brief`.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use serde::Serialize;
@@ -186,22 +186,23 @@ pub fn claiming_plan_at<'a>(
     plans: &'a [Plan],
     dir: &Path,
 ) -> Option<&'a Plan> {
+    let (repo, relative, path) = worktree_at(workspace, dir)?;
+    let branch = git::current_branch(&path).ok().flatten();
+    plans::claiming_plan(plans, &repo, &relative, branch.as_deref())
+}
+
+/// The worktree `dir` is in: its repo, its path in the workspace
+/// (`worktrees/<repo>/<slug>`), and its directory.
+pub fn worktree_at(workspace: &Workspace, dir: &Path) -> Option<(String, String, PathBuf)> {
     let dir = dir.canonicalize().ok()?;
     let worktrees = workspace.worktrees_dir().canonicalize().ok()?;
     let mut parts = dir.strip_prefix(&worktrees).ok()?.components();
-    let repo = parts.next()?.as_os_str().to_str()?;
-    let slug = parts.next()?.as_os_str().to_str()?;
-    let path = worktrees.join(repo).join(slug);
-    if !path.join(".git").exists() {
-        return None;
-    }
-    let branch = git::current_branch(&path).ok().flatten();
-    plans::claiming_plan(
-        plans,
-        repo,
-        &format!("worktrees/{repo}/{slug}"),
-        branch.as_deref(),
-    )
+    let repo = parts.next()?.as_os_str().to_str()?.to_owned();
+    let slug = parts.next()?.as_os_str().to_str()?.to_owned();
+    let path = worktrees.join(&repo).join(&slug);
+    path.join(".git")
+        .exists()
+        .then(|| (repo.clone(), format!("worktrees/{repo}/{slug}"), path))
 }
 
 pub fn current_worktree<'a>(workspace: &Workspace, rows: &'a [Row], dir: &Path) -> Option<&'a Row> {

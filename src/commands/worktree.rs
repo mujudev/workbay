@@ -14,7 +14,7 @@ use crate::config::{Config, InstallMode, PrefixSource};
 use crate::git::Checkout;
 use crate::workspace::Workspace;
 use crate::{
-    config, git, github, hooks, json, plan_state, plans, process, shell, ui, workspace,
+    config, git, github, hooks, json, plan_state, plans, process, records, shell, ui, workspace,
     worktree_files,
 };
 
@@ -81,32 +81,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
             .branch
             .as_deref()
             .context("give a branch name or --pr <number>")?;
-        let (branch, slug) = branch_and_slug(workspace, &config, &main, requested)?;
-        let path = repo_worktrees.join(&slug);
-        ensure_free(workspace, &path)?;
-        fs::create_dir_all(&repo_worktrees)?;
-        let upstream = format!("origin/{branch}");
-        let checkout = if git::ref_exists(&main, &format!("refs/heads/{branch}")) {
-            Checkout::Existing { branch: &branch }
-        } else if git::ref_exists(&main, &format!("refs/remotes/{upstream}")) {
-            Checkout::Track {
-                branch: &branch,
-                upstream: &upstream,
-            }
-        } else {
-            Checkout::NewBranch {
-                branch: &branch,
-                start: args.base.as_deref().unwrap_or(&origin_default),
-            }
-        };
-        if args.base.is_some() && !matches!(checkout, Checkout::NewBranch { .. }) {
-            ui::warn(format_args!(
-                "{branch} already exists, so --base was ignored"
-            ));
-        }
-        git::add_worktree(&main, &path, checkout)?;
-        ui::note(format_args!("created worktree for {branch}"));
-        (path, branch)
+        check_out_branch(workspace, &config, &main, args, requested, &origin_default)?
     };
 
     copy_ignored_files(&main, &path, &config)?;
@@ -136,6 +111,51 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs) -> Result<()> {
     println!("{}", path.display());
     shell::request_cd(&path)?;
     Ok(())
+}
+
+/// Creates the worktree for a branch: checks out the branch if it exists here or on
+/// `origin`, or creates it from `origin_default` (or `--base`). Returns its path and branch.
+fn check_out_branch(
+    workspace: &Workspace,
+    config: &Config,
+    main: &Path,
+    args: &WorktreeNewArgs,
+    requested: &str,
+    origin_default: &str,
+) -> Result<(PathBuf, String)> {
+    let repo_worktrees = workspace.worktrees_dir().join(&args.repo);
+    let (branch, slug) = branch_and_slug(workspace, config, main, requested)?;
+    let path = repo_worktrees.join(&slug);
+    ensure_free(workspace, &path)?;
+    fs::create_dir_all(&repo_worktrees)?;
+    let upstream = format!("origin/{branch}");
+    let checkout = if git::ref_exists(main, &format!("refs/heads/{branch}")) {
+        Checkout::Existing { branch: &branch }
+    } else if git::ref_exists(main, &format!("refs/remotes/{upstream}")) {
+        Checkout::Track {
+            branch: &branch,
+            upstream: &upstream,
+        }
+    } else {
+        Checkout::NewBranch {
+            branch: &branch,
+            start: args.base.as_deref().unwrap_or(origin_default),
+        }
+    };
+    if args.base.is_some() && !matches!(checkout, Checkout::NewBranch { .. }) {
+        ui::warn(format_args!(
+            "{branch} already exists, so --base was ignored"
+        ));
+    }
+    let created = matches!(checkout, Checkout::NewBranch { .. });
+    git::add_worktree(main, &path, checkout)?;
+    // Worktree files pre-approve pushing a branch wb created, never one that existed
+    // (a shared branch, or someone else's), so remember which this was.
+    if created {
+        let _ = records::set(workspace, &args.repo, records::CREATED, &path, &branch);
+    }
+    ui::note(format_args!("created worktree for {branch}"));
+    Ok((path, branch))
 }
 
 /// Writes the template's worktree files. A failure leaves the worktree usable.

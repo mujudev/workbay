@@ -110,7 +110,8 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md` (the same as `wb new plan`); list open plans (`--all`, `--json`). |
 | `wb plan check [<plan>]` | Where plans and git disagree: unlogged commits, unsaved plan edits, worktrees no plan claims, and more. Exits 1 if it finds any. |
 | `wb plan note <plan> "<text>"`, `wb plan show <plan>` | Log progress in a plan, with a date and author; show its status, worktrees, open steps, and latest entries (`--json`). |
-| `wb plan done <plan>` | Mark a plan done (`--abandoned`), log it, and run your hooks. |
+| `wb plan set <plan> key=value`, `wb plan step <plan> <n>` | Set a plan's status, owner, waiting_on, task, or PR; check off a step. No hand-editing YAML. |
+| `wb plan done <plan>` | Mark a plan done (`--abandoned`), log it, clear `waiting_on`, and run your hooks. |
 | `wb clean` | Remove worktrees whose plan is done or whose branch is merged, keeping any with work that would be lost. `--dry-run`, `--offline`. |
 | `wb backup` | Push the workspace; the first time, create a private GitHub repo for it. |
 | `wb cd [target]`, `wb root` | Jump to the root, `<repo>`, `<repo>/<worktree>`, or any workspace directory; print the root. |
