@@ -310,11 +310,14 @@ pub fn unlogged_commits(
             return git::count_commits(path, &format!("{head}..HEAD")).unwrap_or(0);
         }
     }
-    git::commit_dates(path, &format!("origin/{default_branch}..HEAD"))
-        .unwrap_or_default()
-        .iter()
-        .filter(|date| last.is_none_or(|last| date.as_str() > last))
-        .count()
+    git::commit_dates(
+        path,
+        &format!("{}..HEAD", git::base_ref(path, default_branch)),
+    )
+    .unwrap_or_default()
+    .iter()
+    .filter(|date| last.is_none_or(|last| date.as_str() > last))
+    .count()
 }
 
 /// A `logged` record's fields: HEAD, date, number of entries (if recorded), plan file.
@@ -565,7 +568,9 @@ fn examine(
                     pull_request: pr.split_whitespace().next().unwrap_or(pr).to_owned(),
                 });
             }
-        } else if let Ok(commits) = git::unpushed_commits(&path)
+        // With no remote, every commit is "unpushed": the repo's own warning covers it.
+        } else if git::has_remote(&path)
+            && let Ok(commits) = git::unpushed_commits(&path)
             && commits > 0
         {
             drift.push(Drift::UnpushedWork {
@@ -592,8 +597,8 @@ fn examine(
                 into: default.clone(),
             });
         }
-        let dates =
-            git::commit_dates(&path, &format!("origin/{default}..HEAD")).unwrap_or_default();
+        let dates = git::commit_dates(&path, &format!("{}..HEAD", git::base_ref(&path, default)))
+            .unwrap_or_default();
         if plan.is_open() {
             let unlogged = unlogged_commits(workspace, plan, &row.repo, &path, default);
             if unlogged > 0 {

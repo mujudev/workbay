@@ -31,6 +31,7 @@ install_commands = []       # checked before the built-in list
 
 [hooks]
 post_init = []              # shell commands run after `wb init`
+post_repo_new = []          # shell commands run after `wb repo new`
 post_worktree = []          # shell commands run after `wb worktree new`
 post_plan_done = []         # shell commands run after `wb plan done`
 post_clean = []             # shell commands run after `wb clean` removes worktrees
@@ -111,6 +112,7 @@ Hooks are shell commands that run after workbay creates, finishes, or removes so
 | Hook | Runs in | Environment |
 |---|---|---|
 | `post_init` | the new workspace, after `wb init` | `WORKBAY_ROOT`, `WORKBAY_NAME` |
+| `post_repo_new` | the new repo, after `wb repo new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO` |
 | `post_worktree` | the new worktree, after `wb worktree new` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REPO`, `WORKBAY_BRANCH`, `WORKBAY_WORKTREE` |
 | `post_plan_done` | the workspace root, after `wb plan done` | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_PLAN` (like `notes/plans/2026-01-02-fix.md`), `WORKBAY_PLAN_STATUS` (`done` or `abandoned`) |
 | `post_clean` | the workspace root, after `wb clean` removes at least one worktree | `WORKBAY_ROOT`, `WORKBAY_NAME`, `WORKBAY_REMOVED` (the removed worktrees' paths, one per line) |

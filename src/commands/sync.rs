@@ -149,6 +149,22 @@ struct Outcome {
 
 fn sync_one(workspace: &Workspace, repo: &Repo) -> Result<Outcome> {
     let dir = workspace.repo_dir(&repo.name);
+    // `wb repo new`: no remote yet, so nothing to clone or fetch.
+    if repo.url.is_empty() {
+        let message = if dir.join(".git").exists() {
+            format!(
+                "local only, no remote yet; create it on your host, then `wb repo add <url> \
+                 --name {}`",
+                repo.name
+            )
+        } else {
+            "not published yet (it has no URL in workbay.toml); ask whoever started it".to_owned()
+        };
+        return Ok(Outcome {
+            message,
+            default_branch: None,
+        });
+    }
     if !dir.join(".git").exists() {
         git::clone(&repo.url, &dir, true)?;
         let default_branch = git::default_branch(&dir).ok();

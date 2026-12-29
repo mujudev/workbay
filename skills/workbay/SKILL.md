@@ -38,6 +38,7 @@ A plan argument is its file name, the slug after the date (`fix-login`), a uniqu
 | Command | What it does |
 |---|---|
 | `wb repo add <url> --why "<reason>"` | Clone a repo into repos/ and record it in workbay.toml |
+| `wb repo new <name> --why "<reason>"` | Start a repo that doesn't exist yet (no remote: ask the user to create one on their host, then `wb repo add <url> --name <name>`) |
 | `wb new <type> "<title>"` | Create a document of a type the workspace defines (`wb new --list`), from its scaffold; prints its path. `wb plan new` is `wb new plan` |
 | `wb plan check [<plan>]` | Where plans and git disagree (unlogged commits, unsaved plan edits, unclaimed worktrees, ...), with the fix for each; exits 1 if any. `--hook` is for agent hooks (Stop, PreCompact) |
 | `wb status --by-plan --json` | Each plan's state (`waiting_on_you`, `ready_for_review`, `blocked`, `idle`, `active`, `draft`) and worktrees, most urgent first |

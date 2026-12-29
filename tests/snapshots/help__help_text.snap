@@ -179,6 +179,7 @@ Usage: wb repo [OPTIONS] <COMMAND>
 
 Commands:
   add     Clone a repo into repos/ and add it to workbay.toml
+  new     Start a repo that doesn't exist anywhere yet, in repos/, and add it to workbay.toml
   list    List the repos in workbay.toml [alias: ls]
   remove  Remove a repo from workbay.toml and delete its clone [alias: rm]
 
@@ -189,7 +190,8 @@ Options:
 $ wb repo add --help
 Clone a repo into repos/ and add it to workbay.toml.
 
-For a repo already in the workspace, it updates the reason (`--why`) instead.
+For a repo already in the workspace, it updates the reason (`--why`) instead. For one started with
+`wb repo new`, it connects it: it records the URL and sets `origin`, and you push.
 
 Usage: wb repo add [OPTIONS] <URL>
 
@@ -213,6 +215,33 @@ Options:
 Examples:
   wb repo add git@github.com:acme/api.git --why "the service we're changing"
   wb repo add https://github.com/acme/web.git --name frontend
+
+$ wb repo new --help
+Start a repo that doesn't exist anywhere yet, in repos/, and add it to workbay.toml.
+
+It gets an empty first commit, so worktrees can branch from it right away, and no remote: create the
+repo wherever you host code, then `wb repo add <url> --name <name>` connects it. Until then its
+commits exist only on this machine.
+
+Usage: wb repo new [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+          Directory name under repos/
+
+Options:
+  -C <DIR>
+          Run as if wb was started in DIR
+
+      --why <WHY>
+          Why the workspace needs this repo; recorded in workbay.toml
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  wb repo new payments --why "the service we're building"
+  wb worktree new payments first-endpoint   then work in it as in any repo
 
 $ wb repo list --help
 List the repos in workbay.toml

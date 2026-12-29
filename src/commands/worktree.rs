@@ -43,17 +43,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
         .as_deref()
         .map(|query| find_plan(workspace, query))
         .transpose()?;
-    // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
-    // beats no worktree.
-    let fetched = git::fetch(&main);
-    let default_branch = git::default_branch(&main)?;
-    let origin_default = format!("origin/{default_branch}");
-    if let Err(err) = fetched {
-        ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
-        ui::note(format_args!(
-            "starting from {origin_default} as of the last fetch; run `wb sync` once the remote is reachable"
-        ));
-    }
+    let start = start_point(workspace, &main, repo)?;
     let repo_worktrees = workspace.worktrees_dir().join(repo);
 
     let (path, branch) = if let Some(number) = args.pr {
@@ -63,13 +53,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
         let path = repo_worktrees.join(format!("pr-{number}"));
         ensure_free(workspace, &path)?;
         fs::create_dir_all(&repo_worktrees)?;
-        git::add_worktree(
-            &main,
-            &path,
-            Checkout::Detached {
-                start: &origin_default,
-            },
-        )?;
+        git::add_worktree(&main, &path, Checkout::Detached { start: &start })?;
         if let Err(err) = github::checkout_pull_request(&path, number) {
             let _ = git::remove_worktree(&main, &path, git::Force::Yes);
             return Err(err.context(format!("couldn't check out PR #{number}")));
@@ -84,15 +68,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
             .branch
             .as_deref()
             .context("give a branch name or --pr <number>")?;
-        check_out_branch(
-            workspace,
-            &config,
-            &main,
-            args,
-            repo,
-            requested,
-            &origin_default,
-        )?
+        check_out_branch(workspace, &config, &main, args, repo, requested, &start)?
     };
 
     copy_ignored_files(&main, &path, &config)?;
@@ -232,6 +208,35 @@ fn recreate_one(
     Ok(path)
 }
 
+/// Where new branches start: the remote's default branch, freshly fetched. A repo with no
+/// remote yet (`wb repo new`) has nothing to fetch: its own default branch.
+fn start_point(workspace: &Workspace, main: &Path, repo: &str) -> Result<String> {
+    if git::remote_url(main, "origin").is_none() {
+        let recorded = workspace
+            .manifest
+            .repo(repo)
+            .map(|recorded| recorded.default_branch.clone())
+            .filter(|branch| !branch.is_empty());
+        return match recorded {
+            Some(branch) => Ok(branch),
+            None => git::current_branch(main)?
+                .with_context(|| format!("repos/{repo} has no remote and no branch checked out")),
+        };
+    }
+    // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
+    // beats no worktree.
+    let fetched = git::fetch(main);
+    // A remote that's still empty (connected, not pushed yet) has no default branch.
+    let start = git::base_ref(main, &git::default_branch(main)?);
+    if let Err(err) = fetched {
+        ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
+        ui::note(format_args!(
+            "starting from {start} as of the last fetch; run `wb sync` once the remote is reachable"
+        ));
+    }
+    Ok(start)
+}
+
 /// Runs your `post_worktree` hooks in a new worktree.
 fn run_worktree_hook(
     workspace: &Workspace,
@@ -255,7 +260,7 @@ fn run_worktree_hook(
 }
 
 /// Creates the worktree for a branch: checks out the branch if it exists here or on
-/// `origin`, or creates it from `origin_default` (or `--base`). Returns its path and branch.
+/// `origin`, or creates it from `start` (or `--base`). Returns its path and branch.
 fn check_out_branch(
     workspace: &Workspace,
     config: &Config,
@@ -263,7 +268,7 @@ fn check_out_branch(
     args: &WorktreeNewArgs,
     repo: &str,
     requested: &str,
-    origin_default: &str,
+    start: &str,
 ) -> Result<(PathBuf, String)> {
     let repo_worktrees = workspace.worktrees_dir().join(repo);
     let (branch, slug) = branch_and_slug(workspace, config, main, requested)?;
@@ -281,7 +286,7 @@ fn check_out_branch(
     } else {
         Checkout::NewBranch {
             branch: &branch,
-            start: args.base.as_deref().unwrap_or(origin_default),
+            start: args.base.as_deref().unwrap_or(start),
         }
     };
     if args.base.is_some() && !matches!(checkout, Checkout::NewBranch { .. }) {
@@ -634,7 +639,9 @@ pub fn remove_checked(
             );
         }
     }
-    if safety == Safety::KeepWork {
+    // With no remote there's nowhere to push; the branch outlives the worktree unless git
+    // considers it merged, so nothing is lost.
+    if safety == Safety::KeepWork && git::has_remote(path) {
         let unpushed = git::unpushed_commits(path)?;
         if unpushed > 0 {
             bail!(

@@ -103,6 +103,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb brief` | A short offline snapshot for agent session-start hooks; in a worktree, of the plan that owns it. |
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why` (again for a recorded repo, to update its reason). |
+| `wb repo new <name>` | Start a repo that doesn't exist yet, local until you create it on your host and connect it with `wb repo add <url> --name <name>`. |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
 | `wb worktree new <repo> <topic>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
 | `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |

@@ -120,7 +120,7 @@ Several agents may be working in this workspace at once. Worktrees keep them apa
 - **Never commit, switch branches, or edit tracked files in `repos/<repo>`.** It stays clean on the default branch so `wb sync` can keep it current; `wb plan check` flags edits there. Untracked files like `.env` belong there.
 - **Start sessions at the workspace root** when you can. A session started in a worktree finds its way back through files `wb worktree new` adds{% if "claude" in layers %} (`CLAUDE.local.md` and a session-start hook){% endif %}; they're hidden from git, so never commit them.
 - **One set of local services per repo.** Only one worktree of a repo runs dev servers, databases, or Docker Compose at a time: they share ports and names.
-- **New repos** go through `wb repo add <url> --why "reason"`.
+- **New repos** go through `wb repo add <url> --why "reason"`. One that doesn't exist yet starts with `wb repo new <name> --why "reason"`; it has no remote, so ask the user to create the repo on their host (don't create it yourself), then connect it with `wb repo add <url> --name <name>`.
 - **Cleaning up.** `wb clean` removes worktrees whose plan is done or branch is merged (`--dry-run` first); `wb worktree rm <repo> <slug>` removes one. Both refuse to lose work; never `--force` without the user's yes.
 
 ## Plans

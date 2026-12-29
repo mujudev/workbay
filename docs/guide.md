@@ -50,6 +50,16 @@ wb repo add git@github.com:acme/invoices-web.git --why "shows the rounded totals
 
 Each repo is cloned into `repos/<name>/` and recorded in `workbay.toml` with its reason. That record is what lets `wb sync` rebuild the workspace elsewhere, and the reason tells agents why the repo matters. `wb repo ls` lists them.
 
+### A repo that doesn't exist yet
+
+A project often starts with a repo nobody has created yet, like a new service that sits behind the gateway you added above:
+
+```sh
+wb repo new payments --why "the service we're building"
+```
+
+It's a new git repo in `repos/payments/` with an empty first commit, so worktrees can branch from it right away, and it's recorded in `workbay.toml` with no URL. It has no remote: workbay never creates one, because where you host code is your choice. Until it has one, its commits exist only on this machine. When you've created the repo on your host, `wb repo add <url> --name payments` connects it. A `post_repo_new` hook (see [configuration](configuration.md)) can run your own scaffolder in the new repo.
+
 The clones in `repos/` stay on their default branch. Nobody commits, switches branches, or edits tracked files in them: they're the clean base that new worktrees start from. Untracked files like `.env` belong there, and new worktrees copy them (see `worktree.copy` in [configuration](configuration.md)).
 
 ## Work on a task

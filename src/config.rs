@@ -63,12 +63,14 @@ pub const STARTER: &str = r#"# workbay config. Every setting is optional; the va
 # ]
 
 [hooks]
-# Shell commands run after `wb init` (in the new workspace), `wb worktree new` (in the new
-# worktree), `wb plan done`, and `wb clean` (both in the workspace root). They all get
-# WORKBAY_ROOT and WORKBAY_NAME; worktree hooks also get WORKBAY_REPO, WORKBAY_BRANCH,
-# and WORKBAY_WORKTREE; plan hooks WORKBAY_PLAN and WORKBAY_PLAN_STATUS; clean hooks
-# WORKBAY_REMOVED (the removed worktrees, one per line).
+# Shell commands run after `wb init` (in the new workspace), `wb repo new` (in the new
+# repo), `wb worktree new` (in the new worktree), `wb plan done`, and `wb clean` (both in
+# the workspace root). They all get WORKBAY_ROOT and WORKBAY_NAME; repo hooks also get
+# WORKBAY_REPO; worktree hooks WORKBAY_REPO, WORKBAY_BRANCH, and WORKBAY_WORKTREE; plan
+# hooks WORKBAY_PLAN and WORKBAY_PLAN_STATUS; clean hooks WORKBAY_REMOVED (the removed
+# worktrees, one per line).
 # post_init = []
+# post_repo_new = []           # e.g. your own scaffolder for a new service
 # post_worktree = ["direnv allow"]
 # post_plan_done = []
 # post_clean = []
@@ -161,6 +163,7 @@ pub struct InstallRule {
 )]
 pub struct HooksConfig {
     pub post_init: Vec<String>,
+    pub post_repo_new: Vec<String>,
     pub post_worktree: Vec<String>,
     pub post_plan_done: Vec<String>,
     pub post_clean: Vec<String>,

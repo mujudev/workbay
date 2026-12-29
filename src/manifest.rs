@@ -35,6 +35,8 @@ fn default_template() -> String {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Repo {
     pub name: String,
+    /// Empty for a repo with no remote yet (`wb repo new`).
+    #[serde(default)]
     pub url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default_branch: String,

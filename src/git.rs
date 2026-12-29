@@ -89,15 +89,70 @@ pub fn fetch(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The remote's default branch (from origin/HEAD), e.g. "main".
+/// The default branch of the main clone at `dir`, e.g. "main": the remote's (from
+/// origin/HEAD), or for a repo with no remote, or one whose remote is still empty, the
+/// branch the main clone is on (main clones stay on their default branch).
 pub fn default_branch(dir: &Path) -> Result<String> {
     if let Some(branch) = origin_head(dir) {
         return Ok(branch);
     }
-    // origin/HEAD isn't set in some clones; ask the remote.
-    let _ = process::succeeds(git_batch(dir).args(["remote", "set-head", "origin", "--auto"]));
-    origin_head(dir)
-        .with_context(|| format!("can't work out the default branch of {}", dir.display()))
+    let unknown = || format!("can't work out the default branch of {}", dir.display());
+    if has_remote(dir) {
+        // origin/HEAD isn't set in some clones; ask the remote.
+        let _ = process::succeeds(git_batch(dir).args(["remote", "set-head", "origin", "--auto"]));
+        if let Some(branch) = origin_head(dir) {
+            return Ok(branch);
+        }
+        // A remote with branches, or one we can't reach, has a default we couldn't learn:
+        // never guess it from the checked-out branch, which decides what counts as merged.
+        if has_remote_branches(dir) || !remote_is_empty(dir) {
+            bail!(unknown());
+        }
+    }
+    current_branch(dir)?.with_context(unknown)
+}
+
+/// Whether `origin` has any branches here (as of the last fetch).
+pub fn has_remote_branches(dir: &Path) -> bool {
+    process::output(git(dir).args([
+        "for-each-ref",
+        "--count=1",
+        "--format=x",
+        "refs/remotes/origin",
+    ]))
+    .is_ok_and(|refs| !refs.trim().is_empty())
+}
+
+/// Whether `origin` answers and has no branches: connected, not pushed to yet.
+fn remote_is_empty(dir: &Path) -> bool {
+    process::output(git_batch(dir).args(["ls-remote", "--heads", "origin"]))
+        .is_ok_and(|heads| heads.trim().is_empty())
+}
+
+pub fn remove_remote(dir: &Path, name: &str) -> Result<()> {
+    process::output(git(dir).args(["remote", "remove", "--", name]))?;
+    Ok(())
+}
+
+/// What branches of a repo are compared against: `origin/<default>`, or the local
+/// default branch while the remote doesn't have it (no remote yet, or not pushed yet).
+pub fn base_ref(dir: &Path, default: &str) -> String {
+    let remote = format!("origin/{default}");
+    if ref_exists(dir, &format!("refs/remotes/{remote}")) {
+        remote
+    } else {
+        default.to_owned()
+    }
+}
+
+pub fn add_remote(dir: &Path, name: &str, url: &str) -> Result<()> {
+    process::output(git(dir).args(["remote", "add", "--", name, url]))?;
+    Ok(())
+}
+
+/// Whether the repo at `dir` has any remote at all.
+pub fn has_remote(dir: &Path) -> bool {
+    process::output(git(dir).arg("remote")).is_ok_and(|remotes| !remotes.trim().is_empty())
 }
 
 fn origin_head(dir: &Path) -> Option<String> {
@@ -472,6 +527,34 @@ pub fn commit(dir: &Path, message: &str, paths: &[String]) -> Result<()> {
             .args(paths),
     )?;
     Ok(())
+}
+
+/// A new, empty repo at `dir` on `branch`.
+pub fn init_on(dir: &Path, branch: &str) -> Result<()> {
+    process::output(Command::new("git").args(["init", "--quiet", "--"]).arg(dir))?;
+    // Not `git init -b`, which needs git 2.28.
+    process::output(git(dir).args(["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]))?;
+    Ok(())
+}
+
+/// The first commit of a new repo: everything in it (a scaffold, say), or nothing, so
+/// branches and worktrees have something to start from.
+pub fn first_commit(dir: &Path) -> Result<()> {
+    process::output(git(dir).args(["add", "--all"]))?;
+    process::output(git(dir).args(["commit", "--quiet", "--allow-empty", "-m", "Initial commit"]))
+        .context(
+            "git couldn't make the first commit; set your name and email with \
+             `git config --global user.name ...` and `user.email`",
+        )?;
+    Ok(())
+}
+
+/// The branch `git init` starts on: `init.defaultBranch`, or `main`.
+pub fn init_default_branch() -> String {
+    process::output(Command::new("git").args(["config", "--get", "init.defaultBranch"]))
+        .ok()
+        .filter(|branch| !branch.is_empty())
+        .unwrap_or_else(|| "main".to_owned())
 }
 
 pub fn has_commits(dir: &Path) -> bool {

@@ -8,9 +8,10 @@ use serde::Serialize;
 
 use crate::cli::RepoCommand;
 use crate::commands::vars;
+use crate::config::Config;
 use crate::manifest::Repo;
 use crate::workspace::Workspace;
-use crate::{git, json, manifest, plans, shell, ui};
+use crate::{git, hooks, json, manifest, plans, shell, ui, workspace};
 
 pub fn run(command: &RepoCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -18,9 +19,147 @@ pub fn run(command: &RepoCommand) -> Result<()> {
         RepoCommand::Add { url, name, why } => {
             add(&workspace, url, name.as_deref(), why.as_deref())
         }
+        RepoCommand::New { name, why } => new(&workspace, name, why.as_deref()),
         RepoCommand::List { json } => list(&workspace, *json),
         RepoCommand::Remove { name, force } => remove(&workspace, name, *force),
     }
+}
+
+/// `wb repo new`: a repo nobody has created yet, local until it has a remote. wb never
+/// creates the remote: where code is hosted is the user's choice.
+fn new(workspace: &Workspace, name: &str, why: Option<&str>) -> Result<()> {
+    vars::validate_name("repo", name)?;
+    // Everything that can fail without side effects first, so a failure creates nothing.
+    let config = Config::load()?;
+    let relative = Path::new("repos").join(name);
+    workspace::reject_symlinks(&workspace.root, &relative)?;
+    let dest = workspace.repo_dir(name);
+    if workspace.manifest.repo(name).is_some() {
+        bail!("'{name}' is already in workbay.toml (`wb sync` clones it if it isn't here)");
+    }
+    if fs::symlink_metadata(&dest).is_ok() {
+        bail!("repos/{name} already exists; pick another name");
+    }
+    fs::create_dir_all(workspace.repos_dir())?;
+    let branch = git::init_default_branch();
+    let created = git::init_on(&dest, &branch).and_then(|()| {
+        // Before the first commit, so a scaffold is in it and every worktree has it.
+        hooks::run(
+            "post_repo_new",
+            &config.hooks.post_repo_new,
+            &dest,
+            &[
+                ("WORKBAY_ROOT", workspace.root.display().to_string()),
+                ("WORKBAY_NAME", workspace.name().to_owned()),
+                ("WORKBAY_REPO", name.to_owned()),
+            ],
+        );
+        git::first_commit(&dest)
+    });
+    let recorded = created.and_then(|()| {
+        manifest::upsert_repo(
+            &workspace.manifest_path(),
+            &Repo {
+                name: name.to_owned(),
+                url: String::new(),
+                default_branch: branch.clone(),
+                why: why.map(|why| why.trim().to_owned()).unwrap_or_default(),
+            },
+        )
+    });
+    if let Err(err) = recorded {
+        // Half made: nothing worth keeping, and it would block a second try.
+        let _ = fs::remove_dir_all(&dest);
+        return Err(err);
+    }
+    ui::note(format_args!(
+        "created repos/{name} on {branch}, local only: it has no remote yet, so its commits \
+         exist only on this machine"
+    ));
+    ui::note(format_args!(
+        "create the repo wherever you host code, then connect it: `wb repo add <url> --name {name}`"
+    ));
+    ui::note(format_args!(
+        "commit it: `{}`",
+        plans::commit_command(
+            manifest::FILE_NAME,
+            "workspace",
+            &format!("new repo {name}")
+        )
+    ));
+    println!("{}", dest.display());
+    Ok(())
+}
+
+/// `wb repo add <url> --name <name>` for a repo `wb repo new` started: records the URL
+/// and sets `origin`. It never pushes: the user (or an agent, with their yes) does. A
+/// remote it can't reach, or one with history of its own, leaves everything as it was.
+fn connect(
+    workspace: &Workspace,
+    recorded: &Repo,
+    url: &str,
+    why: Option<&str>,
+    dest: &Path,
+) -> Result<()> {
+    let name = &recorded.name;
+    if git::has_remote(dest) {
+        bail!(
+            "repos/{name} already has a remote, but workbay.toml has no URL for it; record it \
+             there by hand, or remove the remote first"
+        );
+    }
+    git::add_remote(dest, "origin", url)?;
+    let undo = |err: anyhow::Error| {
+        let _ = git::remove_remote(dest, "origin");
+        err
+    };
+    git::fetch(dest).map_err(|err| {
+        undo(err.context(format!(
+            "couldn't reach {} (check the URL, and that the repo exists)",
+            git::display_url(url)
+        )))
+    })?;
+    // A host that started the repo with a README: pushing would be rejected, and
+    // worktrees would start from the host's commit, not ours.
+    if git::has_remote_branches(dest) {
+        return Err(undo(anyhow::anyhow!(
+            "{} already has commits of its own; create the repo empty on your host (no README \
+             or license), or push repos/{name}'s history there yourself and run this again",
+            git::display_url(url)
+        )));
+    }
+    let default_branch = git::default_branch(dest).map_err(undo)?;
+    let why = why
+        .map(str::trim)
+        .filter(|why| !why.is_empty())
+        .map_or_else(|| recorded.why.clone(), str::to_owned);
+    manifest::upsert_repo(
+        &workspace.manifest_path(),
+        &Repo {
+            url: url.to_owned(),
+            default_branch: default_branch.clone(),
+            why,
+            ..recorded.clone()
+        },
+    )
+    .map_err(undo)?;
+    ui::note(format_args!(
+        "connected repos/{name} to {}, and recorded it in workbay.toml",
+        git::display_url(url)
+    ));
+    ui::note(format_args!(
+        "push it the first time: `git -C repos/{name} push -u origin {}`",
+        shell::word(&default_branch)
+    ));
+    ui::note(format_args!(
+        "commit workbay.toml: `{}`",
+        plans::commit_command(
+            manifest::FILE_NAME,
+            "workspace",
+            &format!("connect repo {name}")
+        )
+    ));
+    Ok(())
 }
 
 /// Clones a repo for `wb repo add`, saying what to check when it fails.
@@ -52,8 +191,12 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     // Adding a repo that's already in the workspace updates its reason, and clones it if
     // it isn't cloned here yet (a teammate added it, say).
     let recorded = workspace.manifest.repo(&name);
+    // Started with `wb repo new`: connect it to the remote just created for it.
+    if let Some(recorded) = recorded.filter(|r| r.url.is_empty() && dest.join(".git").exists()) {
+        return connect(workspace, recorded, &url, why, &dest);
+    }
     if let Some(recorded) = recorded.filter(|_| dest.exists()) {
-        if recorded.url != url {
+        if !recorded.url.is_empty() && recorded.url != url {
             bail!(
                 "'{name}' is already in the workspace with another URL ({}); pass --name to add this one under another name",
                 recorded.url
@@ -82,7 +225,9 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
         );
     }
 
+    // An empty URL is a repo `wb repo new` started elsewhere: this adds its URL.
     if let Some(recorded) = recorded
+        && !recorded.url.is_empty()
         && recorded.url != url
     {
         bail!(
@@ -125,18 +270,23 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
         )
     ));
     if why.is_empty() {
-        ui::note(format_args!(
-            "tip: record why the workspace needs it: `wb repo add {}{} --why \"<reason>\"`",
-            shell::word(given),
-            if named && name_from_url(given).as_deref() != Some(name.as_str()) {
-                format!(" --name {name}")
-            } else {
-                String::new()
-            }
-        ));
+        why_tip(given, &name, named);
     }
     println!("{}", dest.display());
     Ok(())
+}
+
+/// After adding a repo with no reason: how to record one.
+fn why_tip(given: &str, name: &str, named: bool) {
+    ui::note(format_args!(
+        "tip: record why the workspace needs it: `wb repo add {}{} --why \"<reason>\"`",
+        shell::word(given),
+        if named && name_from_url(given).as_deref() != Some(name) {
+            format!(" --name {name}")
+        } else {
+            String::new()
+        }
+    ));
 }
 
 /// The repo name a URL implies: the last path segment, minus `.git`.

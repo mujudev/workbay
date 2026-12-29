@@ -1727,3 +1727,331 @@ fn a_listed_repo_not_cloned_yet_says_sync_not_a_typo() {
         .failure()
         .stderr(contains("wb sync").and(contains("did you mean").not()));
 }
+
+#[test]
+fn repo_new_starts_a_repo_that_has_no_remote_yet() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let path = env
+        .wb(&root)
+        .args(["repo", "new", "payments", "--why", "the new service"])
+        .assert()
+        .success()
+        .stderr(contains("local only").and(contains("wb repo add <url> --name payments")))
+        .get_output()
+        .stdout
+        .clone();
+    let repo = root.join("repos/payments");
+    assert_eq!(
+        String::from_utf8(path).unwrap().trim(),
+        repo.display().to_string()
+    );
+    // One empty first commit, so branches have something to start from; no remote.
+    assert_eq!(env.git(&repo, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    assert_eq!(env.git(&repo, &["remote"]).trim(), "");
+    let branch = env.git(&repo, &["branch", "--show-current"]);
+    let manifest = read(&root.join("workbay.toml"));
+    for expected in [
+        "name = \"payments\"".to_owned(),
+        "url = \"\"".to_owned(),
+        format!("default_branch = \"{}\"", branch.trim()),
+        "why = \"the new service\"".to_owned(),
+    ] {
+        assert!(
+            manifest.contains(&expected),
+            "no {expected} in:\n{manifest}"
+        );
+    }
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .failure()
+        .stderr(contains("already"));
+    // Nothing to fetch, and nothing wrong: sync says so.
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("payments: local only, no remote yet"));
+}
+
+#[test]
+fn worktrees_in_a_repo_with_no_remote_start_from_its_default_branch() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    // Nothing to fetch, so nothing to warn about.
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "first-endpoint"])
+        .assert()
+        .success()
+        .stderr(contains("tester/first-endpoint").and(contains("fetch").not()));
+    let worktree = root.join("worktrees/payments/first-endpoint");
+    assert_eq!(
+        env.git(&worktree, &["branch", "--show-current"]).trim(),
+        "tester/first-endpoint"
+    );
+}
+
+#[test]
+fn repo_new_runs_your_post_repo_new_hooks() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // Starter files are yours: a scaffolder of your own, in the new repo.
+    env.write_config("[hooks]\npost_repo_new = [\"echo $WORKBAY_REPO > scaffolded\"]\n");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    assert_eq!(
+        read(&root.join("repos/payments/scaffolded")).trim(),
+        "payments"
+    );
+}
+
+#[test]
+fn sync_skips_a_repo_nobody_has_published_yet() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // A teammate's `wb repo new`, with no clone here and nothing to clone it from.
+    let manifest = format!(
+        "{}\n[[repo]]\nname = \"payments\"\nurl = \"\"\n",
+        read(&root.join("workbay.toml"))
+    );
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("payments: not published yet"));
+    assert!(!root.join("repos/payments").exists());
+}
+
+#[test]
+fn repo_add_connects_a_repo_started_with_repo_new() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    // Created on the user's host, wherever that is: here, a bare repo.
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let branch = env.git(&root.join("repos/payments"), &["branch", "--show-current"]);
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success()
+        // It connects; pushing is the user's (or agent's) to do.
+        .stderr(contains(format!(
+            "git -C repos/payments push -u origin {}",
+            branch.trim()
+        )));
+    let repo = root.join("repos/payments");
+    assert_eq!(
+        env.git(&repo, &["remote", "get-url", "origin"]).trim(),
+        remote.display().to_string()
+    );
+    assert!(read(&root.join("workbay.toml")).contains(&format!("url = \"{}\"", remote.display())));
+    // Not pushed yet: worktrees still start from the local branch.
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "first"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn worktrees_of_a_repo_with_no_remote_are_checked_and_removed_like_any() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.stdout(&root, &["plan", "new", "Build payments"]);
+    env.wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "payments",
+            "api",
+            "--plan",
+            "build-payments",
+        ])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/payments/api");
+    fs::write(worktree.join("api.txt"), "api\n").unwrap();
+    env.git(&worktree, &["add", "api.txt"]);
+    env.git(&worktree, &["commit", "-qm", "api"]);
+    // The new service's commits are watched for logging like any repo's.
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .code(1)
+        .stdout(contains("worktrees/payments/api"));
+    // With no remote, removing a worktree keeps its branch rather than refusing.
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "spike"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "rm", "payments", "spike"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn repo_new_puts_your_scaffold_in_the_first_commit() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.write_config("[hooks]\npost_repo_new = [\"echo hello > README.md\"]\n");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    let repo = root.join("repos/payments");
+    assert_eq!(env.git(&repo, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    assert_eq!(env.git(&repo, &["status", "--porcelain"]).trim(), "");
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "first"])
+        .assert()
+        .success();
+    assert!(root.join("worktrees/payments/first/README.md").exists());
+}
+
+#[test]
+fn repo_new_creates_nothing_when_it_cant_finish() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.write_config("not toml [[[\n");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .failure();
+    assert!(!root.join("repos/payments").exists());
+    assert!(!read(&root.join("workbay.toml")).contains("payments"));
+    // A symlink in the workspace would put the repo, and your hooks, somewhere else.
+    env.write_config("");
+    fs::create_dir_all(root.join("repos")).unwrap();
+    std::os::unix::fs::symlink(env.path().join("elsewhere"), root.join("repos/payments")).unwrap();
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .failure()
+        .stderr(contains("symlink"));
+    assert!(!env.path().join("elsewhere").exists());
+}
+
+#[test]
+fn connecting_refuses_a_remote_with_history_of_its_own_or_none_at_all() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    let repo = root.join("repos/payments");
+    // A host that started the repo with a README: two unrelated histories.
+    let hosted = env.upstream("hosted");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            hosted.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("already has commits"));
+    // A typo: nothing there to connect to.
+    let missing = env.path().join("nowhere/payments.git");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            missing.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .failure();
+    // Neither left anything behind, so the right URL still works, with its reason.
+    assert_eq!(env.git(&repo, &["remote"]).trim(), "");
+    assert!(read(&root.join("workbay.toml")).contains("url = \"\""));
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+            "--why",
+            "the new service",
+        ])
+        .assert()
+        .success();
+    assert!(read(&root.join("workbay.toml")).contains("why = \"the new service\""));
+}
+
+#[test]
+fn a_teammate_can_add_a_repo_recorded_with_no_url_once_it_exists() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let manifest = format!(
+        "{}\n[[repo]]\nname = \"payments\"\nurl = \"\"\n",
+        read(&root.join("workbay.toml"))
+    );
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    // Published by whoever started it; this machine never had it.
+    let published = env.upstream("payments");
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            published.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+    assert!(root.join("repos/payments/.git").exists());
+    assert!(
+        read(&root.join("workbay.toml")).contains(&format!("url = \"{}\"", published.display()))
+    );
+}
+
+#[test]
+fn a_repo_with_a_remote_never_guesses_its_default_branch() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let main = root.join("repos/app");
+    // Offline, origin/HEAD unknown, and the main clone left on another branch.
+    env.git(&main, &["remote", "set-head", "origin", "-d"]);
+    env.git(&main, &["remote", "set-url", "origin", "/nowhere/app.git"]);
+    env.git(&main, &["checkout", "-q", "-b", "feature-x"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "task"])
+        .assert()
+        .failure()
+        .stderr(contains("can't work out the default branch"));
+}

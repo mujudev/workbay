@@ -55,6 +55,11 @@ Examples:
   wb repo add git@github.com:acme/api.git --why \"the service we're changing\"
   wb repo add https://github.com/acme/web.git --name frontend";
 
+const REPO_NEW_EXAMPLES: &str = "\
+Examples:
+  wb repo new payments --why \"the service we're building\"
+  wb worktree new payments first-endpoint   then work in it as in any repo";
+
 const WORKTREE_NEW_EXAMPLES: &str = "\
 Examples:
   wb worktree new api fix-login           a new branch <prefix>/fix-login
@@ -374,7 +379,9 @@ pub struct SyncArgs {
 pub enum RepoCommand {
     /// Clone a repo into repos/ and add it to workbay.toml.
     ///
-    /// For a repo already in the workspace, it updates the reason (`--why`) instead.
+    /// For a repo already in the workspace, it updates the reason (`--why`) instead. For
+    /// one started with `wb repo new`, it connects it: it records the URL and sets
+    /// `origin`, and you push.
     #[command(after_help = REPO_ADD_EXAMPLES)]
     Add {
         /// Clone URL (https, ssh, or a local path).
@@ -382,6 +389,19 @@ pub enum RepoCommand {
         /// Directory name under repos/ (default: from the URL).
         #[arg(long)]
         name: Option<String>,
+        /// Why the workspace needs this repo; recorded in workbay.toml.
+        #[arg(long)]
+        why: Option<String>,
+    },
+    /// Start a repo that doesn't exist anywhere yet, in repos/, and add it to workbay.toml.
+    ///
+    /// It gets an empty first commit, so worktrees can branch from it right away, and no
+    /// remote: create the repo wherever you host code, then `wb repo add <url> --name
+    /// <name>` connects it. Until then its commits exist only on this machine.
+    #[command(after_help = REPO_NEW_EXAMPLES)]
+    New {
+        /// Directory name under repos/.
+        name: String,
         /// Why the workspace needs this repo; recorded in workbay.toml.
         #[arg(long)]
         why: Option<String>,
