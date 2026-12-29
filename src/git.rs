@@ -482,6 +482,34 @@ pub fn remote_url(dir: &Path, remote: &str) -> Option<String> {
     process::output(git(dir).args(["remote", "get-url", remote])).ok()
 }
 
+/// A remote URL fit to print: without a login or token (`https://user:token@host/...`),
+/// and a local path without `.` and `..` components (`git clone ../remotes/x` records
+/// `/work/../remotes/x`).
+pub fn display_url(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        let end = rest.find('/').unwrap_or(rest.len());
+        return match rest[..end].rfind('@') {
+            Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+            None => url.to_owned(),
+        };
+    }
+    let path = Path::new(url);
+    if !path.is_absolute() {
+        return url.to_owned();
+    }
+    let mut tidy = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                tidy.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => tidy.push(other),
+        }
+    }
+    tidy.display().to_string()
+}
+
 /// Pushes the current branch, setting its upstream to origin if it has none.
 pub fn push(dir: &Path) -> Result<()> {
     let has_upstream =
@@ -498,6 +526,23 @@ pub fn push(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_urls_hide_tokens_and_dot_dots() {
+        assert_eq!(
+            display_url("https://x-access-token:secret@github.com/org/ws.git"),
+            "https://github.com/org/ws.git"
+        );
+        assert_eq!(
+            display_url("https://github.com/org/a@b.git"),
+            "https://github.com/org/a@b.git"
+        );
+        assert_eq!(
+            display_url("git@github.com:org/ws.git"),
+            "git@github.com:org/ws.git"
+        );
+        assert_eq!(display_url("/work/../remotes/ws.git"), "/remotes/ws.git");
+    }
 
     #[test]
     fn parses_status_summaries() {

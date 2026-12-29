@@ -158,12 +158,15 @@ fn workspace_brief(
     }
 
     let mut attention = workspace_attention(workspace);
-    if let Ok(changes) = git::change_count(&workspace.root, git::Untracked::Include) {
-        let named = git::changed_paths(&workspace.root, plans::PLANS_DIR)
+    {
+        // One `git status` for both counts, so git's untracked-files setting can't make
+        // the plans subtract entries the total never had.
+        let changed = git::changed_paths(&workspace.root, ".");
+        let named = changed
             .iter()
             .filter(|path| known.unsaved.contains(path))
             .count();
-        let others = changes.saturating_sub(named);
+        let others = changed.len() - named;
         if others > 0 {
             let (one, many) = if named > 0 {
                 ("other uncommitted file", "other uncommitted files")

@@ -241,7 +241,7 @@ wb worktree new --plan fix-rounding     # recreate a plan's worktrees, on their 
 
 Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. Your new branches get your own prefix (`wb config set branch_prefix <you>`, or your gh login), whoever created the workspace. Without one, `wb worktree new` won't create a branch in a workspace whose branches are prefixed, and says how to set yours.
 
-Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
+Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do. The first `wb sync` of a cloned workspace says where it came from and how many commands its `.claude/settings.json` pre-approves, as a reminder to read them.
 
 ## Keep the workspace up to date
 

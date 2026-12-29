@@ -2,6 +2,7 @@
 //! fast-forwarding each main clone when it's clean and on its default branch. Repos
 //! sync in parallel.
 
+use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -9,7 +10,7 @@ use anyhow::{Result, bail};
 use crate::cli::SyncArgs;
 use crate::manifest::Repo;
 use crate::workspace::Workspace;
-use crate::{git, manifest, parallel, ui};
+use crate::{git, manifest, parallel, ui, workspace};
 
 pub fn run(args: &SyncArgs) -> Result<()> {
     let mut workspace = Workspace::discover()?;
@@ -32,7 +33,10 @@ pub fn run(args: &SyncArgs) -> Result<()> {
         ui::note("no repos in workbay.toml yet; add one with `wb repo add <url>`");
         return Ok(());
     }
-    std::fs::create_dir_all(workspace.repos_dir())?;
+    if args.repos.is_empty() && workspace.cloned_repos()?.is_empty() {
+        trust_note(&workspace.root);
+    }
+    fs::create_dir_all(workspace.repos_dir())?;
 
     let results = parallel::map(&selected, parallel::MAX_JOBS, |repo| {
         let result = sync_one(&workspace, repo);
@@ -180,4 +184,74 @@ fn sync_one(workspace: &Workspace, repo: &Repo) -> Result<Outcome> {
         message,
         default_branch: Some(default_branch),
     })
+}
+
+/// On the first sync of a cloned workspace (no repos cloned yet): where it came from, and
+/// what it has agents do. A workspace can be anyone's repo, and its Claude Code settings
+/// take effect as soon as an agent starts in it.
+fn trust_note(root: &Path) {
+    let Some(url) = git::remote_url(root, "origin") else {
+        return;
+    };
+    let carries = match claude_settings(root) {
+        Settings::None => "its AGENTS.md tells agents how to work".to_owned(),
+        Settings::Unreadable => "couldn't read its .claude/settings.json (a symlink, or not \
+                                 JSON), which Claude Code may still load; its AGENTS.md tells \
+                                 agents how to work"
+            .to_owned(),
+        Settings::Read(settings) => {
+            let mut parts = vec![format!(
+                "pre-approves {}",
+                ui::count(
+                    settings["permissions"]["allow"]
+                        .as_array()
+                        .map_or(0, Vec::len),
+                    "command",
+                    "commands"
+                )
+            )];
+            // A mode that skips prompts weighs more than any allow list.
+            if let Some(mode) = settings["permissions"]["defaultMode"].as_str()
+                && mode != "default"
+            {
+                parts.push(format!("sets permission mode {mode}"));
+            }
+            if RUNS_COMMANDS.iter().any(|key| !settings[*key].is_null()) {
+                parts.push("runs commands of its own (hooks, helpers)".to_owned());
+            }
+            format!(
+                "its .claude/settings.json {} for Claude Code, and its AGENTS.md tells agents how \
+                 to work",
+                parts.join(", ")
+            )
+        }
+    };
+    ui::note(format_args!(
+        "this workspace came from {}: {carries}; if it isn't yours, read them in full before \
+         starting an agent here",
+        git::display_url(&url)
+    ));
+}
+
+/// Claude Code settings keys whose values are commands it runs.
+const RUNS_COMMANDS: [&str; 4] = ["hooks", "statusLine", "apiKeyHelper", "otelHeadersHelper"];
+
+enum Settings {
+    None,
+    Unreadable,
+    Read(serde_json::Value),
+}
+
+/// The workspace's `.claude/settings.json`, as the trust note sees it.
+fn claude_settings(root: &Path) -> Settings {
+    let relative = Path::new(".claude/settings.json");
+    let path = root.join(relative);
+    if fs::symlink_metadata(&path).is_err() {
+        return Settings::None;
+    }
+    workspace::reject_symlinks(root, relative)
+        .ok()
+        .and_then(|()| fs::read_to_string(&path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .map_or(Settings::Unreadable, Settings::Read)
 }

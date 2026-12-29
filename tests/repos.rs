@@ -1114,6 +1114,84 @@ fn a_fresh_clone_recreates_a_plans_worktrees() {
 }
 
 #[test]
+fn the_first_sync_of_a_cloned_workspace_says_what_it_pre_approves() {
+    let env = Env::new();
+    let (_, remote) = shared_workspace(&env);
+    let clone = env.path().join("joined");
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    // A workspace can be anyone's repo: before an agent starts in it, say what it carries.
+    env.wb(&clone).arg("sync").assert().success().stderr(
+        contains(format!("this workspace came from {}", remote.display()))
+            .and(contains("commands"))
+            .and(contains(".claude/settings.json"))
+            .and(contains("AGENTS.md")),
+    );
+    // Once its repos are cloned, it's not news anymore.
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("came from").not());
+}
+
+#[test]
+fn the_first_sync_names_settings_that_skip_prompts_or_cant_be_read() {
+    let env = Env::new();
+    let (root, remote) = shared_workspace(&env);
+    let settings = root.join(".claude/settings.json");
+    fs::write(
+        &settings,
+        "{\"permissions\":{\"defaultMode\":\"bypassPermissions\"}}\n",
+    )
+    .unwrap();
+    env.git(&root, &["commit", "-qam", "workspace: settings"]);
+    env.git(&root, &["push", "-q"]);
+    let clone = env.path().join("joined");
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    // No allowed commands is not "nothing": the mode skips every prompt.
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("permission mode bypassPermissions"));
+
+    fs::write(&settings, "not json\n").unwrap();
+    env.git(&root, &["commit", "-qam", "workspace: broken settings"]);
+    env.git(&root, &["push", "-q"]);
+    let clone = env.path().join("joined-again");
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("couldn't read its .claude/settings.json"));
+}
+
+#[test]
 fn sync_brings_in_teammates_workspace_changes() {
     let env = Env::new();
     let (root, remote) = shared_workspace(&env);

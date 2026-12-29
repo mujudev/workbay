@@ -291,3 +291,16 @@ fn the_root_brief_counts_an_uncommitted_plan_once() {
     let brief = env.stdout(&root, &["brief"]);
     assert!(brief.contains("1 other uncommitted file"), "{brief}");
 }
+
+#[test]
+fn the_root_brief_counts_other_files_whatever_gits_untracked_setting() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // With untracked files hidden from `git status`, a new plan and another agent's edit
+    // must still not cancel out.
+    env.git(&root, &["config", "status.showUntrackedFiles", "no"]);
+    new_plan(&env, &root, "Fix login");
+    fs::write(root.join("README.md"), "edited by another agent\n").unwrap();
+    let brief = env.stdout(&root, &["brief"]);
+    assert!(brief.contains("1 other uncommitted file"), "{brief}");
+}
