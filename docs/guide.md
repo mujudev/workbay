@@ -83,6 +83,14 @@ repos:
 
 The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, writes the template's [worktree files](templates.md#worktree-files) (with the Claude Code layer, a `CLAUDE.local.md` that points an agent started there back to the workspace, and the workspace's permissions and hooks), then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual. The new branch has no upstream yet, so push it the first time with `git push -u origin you/fix-rounding` (`wb worktree new` prints that).
 
+A task that spans repos gets the same branch in each, recorded in one plan:
+
+```sh
+wb worktree new billing-api,invoices-web fix-rounding --plan fix-rounding
+```
+
+It checks every repo first (each is cloned, each worktree path is free), then makes `worktrees/billing-api/fix-rounding/` and `worktrees/invoices-web/fix-rounding/` on `you/fix-rounding`, and prints the first one's path. `wb status --by-plan` shows the plan's worktrees and pull requests together, `wb brief` inside one names the others, and `wb worktree rm billing-api,invoices-web fix-rounding` removes them.
+
 As the work goes, log it:
 
 ```sh

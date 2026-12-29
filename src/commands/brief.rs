@@ -235,7 +235,7 @@ fn worktree_brief(
     let mut attention = workspace_attention(workspace);
     match plan {
         Some(plan) => {
-            push_plan(&mut out, plan, &state(plan));
+            push_plan(&mut out, plan, &state(plan), &row.path);
             if let Some(problem) = &plan.problem {
                 attention.push(format!("notes/plans/{}: {problem}", plan.file_name));
             }
@@ -297,7 +297,7 @@ fn main_session(plan: &Plan) -> String {
     }
 }
 
-fn push_plan(out: &mut String, plan: &Plan, state: &str) {
+fn push_plan(out: &mut String, plan: &Plan, state: &str, here: &str) {
     let updated = plan.meta.updated.as_deref().unwrap_or("?");
     let _ = writeln!(
         out,
@@ -337,9 +337,37 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
             push_entry(out, "  - ", entry);
         }
     }
+    push_other_worktrees(out, plan, here);
     // Only the worktree brief shows a plan this way, and inside the worktree its plan
     // claims, `wb plan note` needs no plan name.
     out.push_str("\nAfter each commit here, log it: wb plan note \"<what it did; what's next>\"\n");
+}
+
+/// A task across repos: the plan's worktrees other than this one, so the session knows
+/// the rest of the change lives there.
+fn push_other_worktrees(out: &mut String, plan: &Plan, here: &str) {
+    let others: Vec<&str> = plan
+        .meta
+        .repos
+        .iter()
+        .flatten()
+        .filter_map(|entry| entry.worktree.as_deref())
+        .map(|worktree| worktree.trim_end_matches('/'))
+        // Placeholders and paths go into the snapshot agents read: only plain ones.
+        .filter(|worktree| *worktree != here && worktree.starts_with("worktrees/"))
+        .filter(|worktree| {
+            worktree
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+        })
+        .collect();
+    if !others.is_empty() {
+        let _ = writeln!(
+            out,
+            "  The plan's worktrees in other repos: {}",
+            others.join(", ")
+        );
+    }
 }
 
 /// One progress log entry: its date, author, and text, continuation lines indented.

@@ -190,6 +190,19 @@ pub fn add_remote(dir: &Path, name: &str, url: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether `rev` names a commit in the repo at `dir`. A `rev` starting with `-` would be
+/// read as an option, so it never does (`--end-of-options` needs git 2.30).
+pub fn resolves(dir: &Path, rev: &str) -> bool {
+    !rev.starts_with('-')
+        && process::succeeds(git(dir).args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ]))
+        .unwrap_or(false)
+}
+
 /// Whether the repo at `dir` has any remote at all.
 pub fn has_remote(dir: &Path) -> bool {
     process::output(git(dir).arg("remote")).is_ok_and(|remotes| !remotes.trim().is_empty())

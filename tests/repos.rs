@@ -2550,3 +2550,222 @@ fn repo_add_connects_a_clone_whose_url_a_teammate_recorded() {
         remote.display().to_string()
     );
 }
+
+/// A workspace with `app` and `api` cloned, and a plan, "Shared work".
+fn two_repo_workspace(env: &Env) -> PathBuf {
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("api").to_str().unwrap()])
+        .assert()
+        .success();
+    env.stdout(&root, &["plan", "new", "Shared work"]);
+    root
+}
+
+#[test]
+fn one_worktree_new_makes_the_same_branch_in_several_repos() {
+    let env = Env::new();
+    let root = two_repo_workspace(&env);
+    let output = env
+        .wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "app,api",
+            "shared",
+            "--plan",
+            "shared-work",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    // One path printed, so `cd "$(wb worktree new ...)"` still works: the first repo's.
+    assert_eq!(
+        String::from_utf8(output).unwrap().trim(),
+        root.join("worktrees/app/shared").display().to_string()
+    );
+    for repo in ["app", "api"] {
+        let worktree = root.join("worktrees").join(repo).join("shared");
+        assert_eq!(
+            env.git(&worktree, &["branch", "--show-current"]).trim(),
+            "tester/shared"
+        );
+        assert!(worktree.join("CLAUDE.local.md").exists());
+    }
+    let plan = env.json(&root, &["plan", "show", "shared-work", "--json"]);
+    let recorded: Vec<&str> = plan["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["worktree"].as_str())
+        .collect();
+    assert!(recorded.contains(&"worktrees/app/shared"), "{plan}");
+    assert!(recorded.contains(&"worktrees/api/shared"), "{plan}");
+
+    // Inside one, the brief names the plan's worktrees in the other repos.
+    let brief = env.stdout(&root.join("worktrees/app/shared"), &["brief"]);
+    assert!(brief.contains("worktrees/api/shared"), "{brief}");
+
+    // And they go together.
+    env.wb(&root)
+        .args(["worktree", "rm", "app,api", "shared"])
+        .assert()
+        .success();
+    assert!(!root.join("worktrees/app/shared").exists());
+    assert!(!root.join("worktrees/api/shared").exists());
+}
+
+#[test]
+fn several_repos_are_checked_before_any_worktree_is_made() {
+    let env = Env::new();
+    let root = two_repo_workspace(&env);
+    env.wb(&root)
+        .args(["worktree", "new", "app,appx", "x"])
+        .assert()
+        .failure()
+        .stderr(contains("did you mean `app`"));
+    fs::create_dir_all(root.join("worktrees/api/taken")).unwrap();
+    env.wb(&root)
+        .args(["worktree", "new", "app,api", "taken"])
+        .assert()
+        .failure()
+        .stderr(contains("worktrees/api/taken already exists"));
+    assert!(!root.join("worktrees/app/x").exists());
+    assert!(!root.join("worktrees/app/taken").exists());
+    env.wb(&root)
+        .args(["worktree", "new", "app,api", "--pr", "7"])
+        .assert()
+        .failure()
+        .stderr(contains("one repo"));
+}
+
+#[test]
+fn several_repos_get_one_branch_or_none() {
+    let env = Env::new();
+    let root = two_repo_workspace(&env);
+    // only-app exists in app only: checking it out there and making a new branch in api
+    // would split one task across two branch names.
+    env.git(&root.join("repos/app"), &["branch", "only-app"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app,api", "only-app"])
+        .assert()
+        .failure()
+        .stderr(contains(
+            "names an existing branch in app but a new one in api",
+        ));
+    // The same for the prefixed branch a topic becomes.
+    env.git(&root.join("repos/app"), &["branch", "tester/topic"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app,api", "topic"])
+        .assert()
+        .failure()
+        .stderr(contains("tester/topic exists in app but not in api"));
+    assert!(!root.join("worktrees/app/topic").exists());
+    // A --base one repo lacks fails before anything is made.
+    env.git(&root.join("repos/app"), &["tag", "v2"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app,api", "spike", "--base", "v2"])
+        .assert()
+        .failure()
+        .stderr(contains("v2"));
+    assert!(!root.join("worktrees/app/only-app").exists());
+    assert!(!root.join("worktrees/app/spike").exists());
+}
+
+#[test]
+fn an_existing_branch_needs_no_start_point() {
+    let env = Env::new();
+    let root = new_repo_with_work(&env);
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+    // The task branch was pushed before the default branch.
+    env.git(
+        &root.join("worktrees/payments/api"),
+        &["push", "-q", "-u", "origin", "HEAD"],
+    );
+    env.wb(&root)
+        .args(["worktree", "rm", "payments", "api"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "tester/api"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn connecting_says_when_origin_points_elsewhere() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.git(
+        &root.join("repos/payments"),
+        &["remote", "add", "origin", "/old/payments.git"],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            "/new/payments.git",
+            "--name",
+            "payments",
+            "--why",
+            "x",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("origin is /old/payments.git"));
+    assert!(read(&root.join("workbay.toml")).contains("url = \"\""));
+}
+
+#[test]
+fn a_connected_repo_nobody_pushed_yet_is_named_as_such() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let empty = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", empty.to_str().unwrap()],
+    );
+    // Started elsewhere, not pushed yet: adding it by URL says so, not "wb repo new".
+    let unconnected = format!(
+        "{}\n[[repo]]\nname = \"payments\"\nurl = \"\"\n",
+        read(&root.join("workbay.toml"))
+    );
+    fs::write(root.join("workbay.toml"), &unconnected).unwrap();
+    env.wb(&root)
+        .args(["repo", "add", empty.to_str().unwrap(), "--name", "payments"])
+        .assert()
+        .failure()
+        .stderr(contains("hasn't been pushed to yet").and(contains("wb repo new").not()));
+    // Connected (URL recorded) but not pushed: sync skips it instead of a broken clone.
+    fs::write(
+        root.join("workbay.toml"),
+        unconnected.replace("url = \"\"", &format!("url = \"{}\"", empty.display())),
+    )
+    .unwrap();
+    env.wb(&root)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("payments: not pushed to yet"));
+    assert!(!root.join("repos/payments").exists());
+}

@@ -202,17 +202,14 @@ fn connect(
 /// updating the reason: a repo `wb repo new` started (no URL recorded, and no origin or
 /// this one), or one whose URL a teammate recorded and this clone has no origin for.
 fn connects(recorded: &Repo, dest: &Path, url: &str) -> bool {
-    let origin = git::remote_url(dest, "origin");
+    // With no URL recorded, always: `connect` says what to do about another origin.
     dest.join(".git").exists()
-        && if recorded.url.is_empty() {
-            origin.is_none_or(|origin| origin == url)
-        } else {
-            recorded.url == url && origin.is_none()
-        }
+        && (recorded.url.is_empty()
+            || (recorded.url == url && git::remote_url(dest, "origin").is_none()))
 }
 
 /// Clones a repo for `wb repo add`, saying what to check when it fails.
-fn clone(url: &str, dest: &Path, name: &str) -> Result<()> {
+fn clone(url: &str, dest: &Path, name: &str, listed: bool) -> Result<()> {
     git::clone(url, dest, false).with_context(|| {
         format!(
             "couldn't clone {} (check the URL or path, and that you can reach it)",
@@ -222,6 +219,14 @@ fn clone(url: &str, dest: &Path, name: &str) -> Result<()> {
     // An empty repo has no default branch to learn, and nothing to branch from.
     if !git::has_commits(dest) {
         let _ = fs::remove_dir_all(dest);
+        // Listed already: someone started it with `wb repo new` and hasn't pushed it.
+        if listed {
+            bail!(
+                "{} hasn't been pushed to yet; ask whoever started {name} to push its default \
+                 branch, then run this again",
+                git::display_url(url)
+            );
+        }
         bail!(
             "{} is empty; start it here with `wb repo new {name}`, then connect it with \
              `wb repo add <url> --name {name}`",
@@ -299,7 +304,7 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     }
 
     fs::create_dir_all(workspace.repos_dir())?;
-    clone(&url, &dest, &name)?;
+    clone(&url, &dest, &name, recorded.is_some())?;
     let default_branch = git::default_branch(&dest)?;
     let why = why
         .map(|why| why.trim().to_owned())

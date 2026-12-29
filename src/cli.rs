@@ -64,6 +64,7 @@ const WORKTREE_NEW_EXAMPLES: &str = "\
 Examples:
   wb worktree new api fix-login           a new branch <prefix>/fix-login
   wb worktree new api feature/search      an existing branch, checked out as is
+  wb worktree new api,web fix-login       the same new branch in two repos
   wb worktree new api --pr 123            pull request #123
   wb worktree new api spike --base v2.0   a new branch starting at v2.0
   wb worktree new api fix-login --plan fix-login
@@ -444,7 +445,7 @@ pub enum WorktreeCommand {
     /// kept otherwise. The note says which.
     #[command(visible_alias = "rm", after_help = WORKTREE_RM_EXAMPLES)]
     Remove {
-        /// Repo name.
+        /// Repo name, or several, comma-separated (api,web).
         repo: String,
         /// Worktree directory name, or the branch checked out in it.
         worktree: String,
@@ -465,9 +466,10 @@ pub enum WorktreeCommand {
 
 #[derive(Debug, Args)]
 pub struct WorktreeNewArgs {
-    /// Repo name (a directory under repos/). Leave it out, with --plan, to recreate the
-    /// plan's recorded worktrees (on a fresh clone of the workspace, say).
-    #[arg(required_unless_present = "plan")]
+    /// Repo name (a directory under repos/), or several, comma-separated (api,web), for
+    /// the same branch in each. Leave it out, with --plan, to recreate the plan's recorded
+    /// worktrees (on a fresh clone of the workspace, say).
+    #[arg(required_unless_present = "plan", value_name = "REPO")]
     pub repo: Option<String>,
 
     /// The topic of a new branch, which gets your prefix (<prefix>/<topic>), or an existing

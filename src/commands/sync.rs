@@ -167,6 +167,15 @@ fn sync_one(workspace: &Workspace, repo: &Repo) -> Result<Outcome> {
     }
     if !dir.join(".git").exists() {
         git::clone(&repo.url, &dir, true)?;
+        // Connected but not pushed to yet: an empty clone has nothing to branch from.
+        if !git::has_commits(&dir) {
+            fs::remove_dir_all(&dir)?;
+            return Ok(Outcome {
+                message: "not pushed to yet; ask whoever connected it to push its default branch"
+                    .to_owned(),
+                default_branch: None,
+            });
+        }
         let default_branch = git::default_branch(&dir).ok();
         return Ok(Outcome {
             message: "cloned".to_owned(),

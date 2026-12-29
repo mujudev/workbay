@@ -22,19 +22,173 @@ pub fn run(command: &WorktreeCommand) -> Result<()> {
     let workspace = Workspace::discover()?;
     match command {
         WorktreeCommand::New(args) => match args.repo.as_deref() {
-            Some(repo) => new(&workspace, args, repo),
+            Some(repos) => new_in(&workspace, args, repos),
             None => recreate(&workspace, args),
         },
         WorktreeCommand::Remove {
             repo,
             worktree,
             force,
-        } => remove(&workspace, repo, worktree, *force),
+        } => remove_in(&workspace, repo, worktree, *force),
         WorktreeCommand::List { repo, json } => list(&workspace, repo.as_deref(), *json),
     }
 }
 
-fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> {
+/// `api,web`: the repos a command names, in order, each once.
+fn repo_list(repos: &str) -> Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for name in repos.split(',').map(str::trim) {
+        if name.is_empty() {
+            bail!("'{repos}' has an empty repo name; separate repos with commas: api,web");
+        }
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// `wb worktree new <repos> <topic>`: one worktree, or the same branch in several repos
+/// for a task that spans them. Everything that can be checked is, before anything is
+/// made; the first repo's path is printed, so `cd "$(wb worktree new ...)"` still works.
+fn new_in(workspace: &Workspace, args: &WorktreeNewArgs, repos: &str) -> Result<()> {
+    let names = repo_list(repos)?;
+    let expected = if names.len() > 1 {
+        check_all(workspace, args, &names)?
+    } else {
+        Vec::new()
+    };
+    // Each repo was fetched by the check above, when there was one.
+    let fetch = expected.is_empty();
+    let mut made: Vec<PathBuf> = Vec::new();
+    for repo in &names {
+        match new(workspace, args, repo, fetch) {
+            Ok(path) => made.push(path),
+            Err(err) if made.is_empty() && !expected.iter().any(|path| path.exists()) => {
+                return Err(err);
+            }
+            Err(err) => {
+                // Every worktree that exists now, the failed repo's own included.
+                let list: Vec<String> = expected
+                    .iter()
+                    .filter(|path| path.exists())
+                    .map(|path| workspace.relative(path))
+                    .collect();
+                return Err(err.context(format!(
+                    "made {} before {repo} failed; `wb worktree rm` removes them",
+                    list.join(", ")
+                )));
+            }
+        }
+    }
+    let first = made.first().context("no repo named")?;
+    println!("{}", first.display());
+    shell::request_cd(first)?;
+    Ok(())
+}
+
+/// Before a worktree in several repos is made, everything that can fail without making
+/// one: each repo cloned and fetched, one branch for all of them (it exists in every repo,
+/// or in none, so none checks it out while another makes a new one), a start point (or
+/// `--base`) in each, and free paths. Returns the paths the worktrees will have.
+fn check_all(
+    workspace: &Workspace,
+    args: &WorktreeNewArgs,
+    names: &[String],
+) -> Result<Vec<PathBuf>> {
+    if args.pr.is_some() {
+        bail!("--pr checks out a pull request in one repo; name one repo");
+    }
+    let requested = args
+        .branch
+        .as_deref()
+        .context("give a branch name for the worktrees")?;
+    if args
+        .base
+        .as_deref()
+        .is_some_and(|base| base.starts_with('-'))
+    {
+        bail!("--base can't start with '-'");
+    }
+    let config = Config::load()?;
+    // The branch each repo would get (the topic, or <prefix>/<topic> when it's new there),
+    // and whether it exists there already.
+    let mut planned = Vec::new();
+    for repo in names {
+        let main = workspace.require_clone(repo)?;
+        fetch_repo(&main, repo);
+        let (branch, slug) = branch_and_slug(workspace, &config, &main, requested)?;
+        let exists = git::ref_exists(&main, &format!("refs/heads/{branch}"))
+            || git::ref_exists(&main, &format!("refs/remotes/origin/{branch}"));
+        planned.push((repo.as_str(), main, branch, slug, exists));
+    }
+    let list = |exists: bool| {
+        planned
+            .iter()
+            .filter(|(.., e)| *e == exists)
+            .map(|(repo, ..)| *repo)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let first = &planned[0].2;
+    if planned.iter().any(|(.., branch, _, _)| branch != first) {
+        bail!(
+            "{requested} names an existing branch in {} but a new one in {}; one task gets one \
+             branch, so name a new topic, or create it in each first",
+            list(true),
+            list(false)
+        );
+    }
+    if planned.iter().any(|(.., e)| *e) && planned.iter().any(|(.., e)| !*e) {
+        bail!(
+            "{first} exists in {} but not in {}; one task gets one branch, so name a new topic, \
+             or create {first} in each first",
+            list(true),
+            list(false)
+        );
+    }
+    let mut paths = Vec::new();
+    for (repo, main, _, slug, exists) in &planned {
+        let path = workspace.worktrees_dir().join(repo).join(slug);
+        ensure_free(workspace, &path)?;
+        // A new branch needs somewhere to start; an existing one doesn't.
+        if !exists {
+            match args.base.as_deref() {
+                Some(base) if !git::resolves(main, base) => {
+                    bail!("--base {base} isn't a commit in {repo}")
+                }
+                Some(_) => {}
+                None => {
+                    start_point(workspace, main, repo)?;
+                }
+            }
+        }
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+/// `wb worktree rm <repos> <worktree>`: each in turn, with the usual refusals; one that
+/// refuses stops the rest, and says which were removed.
+fn remove_in(workspace: &Workspace, repos: &str, target: &str, force: bool) -> Result<()> {
+    let names = repo_list(repos)?;
+    let mut removed: Vec<&str> = Vec::new();
+    for repo in &names {
+        if let Err(err) = remove(workspace, repo, target, force) {
+            if removed.is_empty() {
+                return Err(err);
+            }
+            return Err(err.context(format!(
+                "removed {target} from {} before {repo} refused",
+                removed.join(", ")
+            )));
+        }
+        removed.push(repo);
+    }
+    Ok(())
+}
+
+fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str, fetch: bool) -> Result<PathBuf> {
     let config = Config::load()?;
     let main = workspace.require_clone(repo)?;
     // Find the plan before creating anything, so a typo fails early.
@@ -43,7 +197,9 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
         .as_deref()
         .map(|query| find_plan(workspace, query))
         .transpose()?;
-    let start = start_point(workspace, &main, repo)?;
+    if fetch {
+        fetch_repo(&main, repo);
+    }
     let repo_worktrees = workspace.worktrees_dir().join(repo);
 
     let (path, branch) = if let Some(number) = args.pr {
@@ -52,6 +208,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
         }
         let path = repo_worktrees.join(format!("pr-{number}"));
         ensure_free(workspace, &path)?;
+        let start = start_point(workspace, &main, repo)?;
         fs::create_dir_all(&repo_worktrees)?;
         git::add_worktree(&main, &path, Checkout::Detached { start: &start })?;
         if let Err(err) = github::checkout_pull_request(&path, number) {
@@ -68,7 +225,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
             .branch
             .as_deref()
             .context("give a branch name or --pr <number>")?;
-        check_out_branch(workspace, &config, &main, args, repo, requested, &start)?
+        check_out_branch(workspace, &config, &main, args, repo, requested)?
     };
 
     copy_ignored_files(&main, &path, &config)?;
@@ -103,9 +260,7 @@ fn new(workspace: &Workspace, args: &WorktreeNewArgs, repo: &str) -> Result<()> 
             }
         }
     }
-    println!("{}", path.display());
-    shell::request_cd(&path)?;
-    Ok(())
+    Ok(path)
 }
 
 /// `wb worktree new --plan <plan>` with no repo: creates the worktrees the plan records
@@ -208,8 +363,29 @@ fn recreate_one(
     Ok(path)
 }
 
-/// Where new branches start: the remote's default branch, freshly fetched. A repo with no
-/// remote yet (`wb repo new`) has nothing to fetch: its own default branch.
+/// Brings the main clone's view of its remote up to date. Offline, or in an agent
+/// sandbox without SSH keys, a worktree from the last fetch beats no worktree, so a failed
+/// fetch is a warning. A repo with no remote (`wb repo new`) has nothing to fetch.
+fn fetch_repo(main: &Path, repo: &str) {
+    if git::remote_url(main, "origin").is_none() {
+        return;
+    }
+    if let Err(err) = git::fetch(main) {
+        ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
+        let from = git::default_branch(main).map_or_else(
+            |_| "the remote".to_owned(),
+            |default| format!("origin/{default}"),
+        );
+        ui::note(format_args!(
+            "using {from} as of the last fetch; run `wb sync` once the remote is reachable"
+        ));
+    }
+}
+
+/// Where a new branch starts: the remote's default branch, as of the last fetch. A repo
+/// with no remote yet (`wb repo new`), or whose remote is still empty, starts from its
+/// own default branch; one whose remote has branches but not the default (a task branch
+/// pushed first, or a rename) can't start a branch.
 fn start_point(workspace: &Workspace, main: &Path, repo: &str) -> Result<String> {
     if git::remote_url(main, "origin").is_none() {
         let recorded = workspace
@@ -223,30 +399,17 @@ fn start_point(workspace: &Workspace, main: &Path, repo: &str) -> Result<String>
                 .with_context(|| format!("repos/{repo} has no remote and no branch checked out")),
         };
     }
-    // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
-    // beats no worktree.
-    let fetched = git::fetch(main);
     let default = git::default_branch(main)?;
-    // A remote that's still empty (connected, not pushed yet) starts from the local branch;
-    // one with branches but not this one (a task branch pushed first, or a rename) can't.
-    let start = if git::has_remote_branches(main) {
-        let start = format!("origin/{default}");
-        if !git::ref_exists(main, &format!("refs/remotes/{start}")) {
-            bail!(
-                "origin has no {default} branch; if repos/{repo} was just connected, push its \
-                 default branch first: `git -C repos/{repo} push -u origin {}`",
-                shell::word(&default)
-            );
-        }
-        start
-    } else {
-        default
-    };
-    if let Err(err) = fetched {
-        ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
-        ui::note(format_args!(
-            "starting from {start} as of the last fetch; run `wb sync` once the remote is reachable"
-        ));
+    if !git::has_remote_branches(main) {
+        return Ok(default);
+    }
+    let start = format!("origin/{default}");
+    if !git::ref_exists(main, &format!("refs/remotes/{start}")) {
+        bail!(
+            "origin has no {default} branch; if repos/{repo} was just connected, push its \
+             default branch first: `git -C repos/{repo} push -u origin {}`",
+            shell::word(&default)
+        );
     }
     Ok(start)
 }
@@ -282,7 +445,6 @@ fn check_out_branch(
     args: &WorktreeNewArgs,
     repo: &str,
     requested: &str,
-    start: &str,
 ) -> Result<(PathBuf, String)> {
     let repo_worktrees = workspace.worktrees_dir().join(repo);
     let (branch, slug) = branch_and_slug(workspace, config, main, requested)?;
@@ -290,6 +452,7 @@ fn check_out_branch(
     ensure_free(workspace, &path)?;
     fs::create_dir_all(&repo_worktrees)?;
     let upstream = format!("origin/{branch}");
+    let start: String;
     let checkout = if git::ref_exists(main, &format!("refs/heads/{branch}")) {
         Checkout::Existing { branch: &branch }
     } else if git::ref_exists(main, &format!("refs/remotes/{upstream}")) {
@@ -298,9 +461,15 @@ fn check_out_branch(
             upstream: &upstream,
         }
     } else {
+        // Only a new branch needs a start point: an existing one checks out whatever the
+        // remote's default branch is up to.
+        start = match args.base.as_deref() {
+            Some(base) => base.to_owned(),
+            None => start_point(workspace, main, repo)?,
+        };
         Checkout::NewBranch {
             branch: &branch,
-            start: args.base.as_deref().unwrap_or(start),
+            start: &start,
         }
     };
     if args.base.is_some() && !matches!(checkout, Checkout::NewBranch { .. }) {

@@ -293,8 +293,9 @@ Usage: wb worktree new [OPTIONS] [REPO] [TOPIC]
 
 Arguments:
   [REPO]
-          Repo name (a directory under repos/). Leave it out, with --plan, to recreate the plan's
-          recorded worktrees (on a fresh clone of the workspace, say)
+          Repo name (a directory under repos/), or several, comma-separated (api,web), for the same
+          branch in each. Leave it out, with --plan, to recreate the plan's recorded worktrees (on a
+          fresh clone of the workspace, say)
 
   [TOPIC]
           The topic of a new branch, which gets your prefix (<prefix>/<topic>), or an existing
@@ -327,6 +328,7 @@ Options:
 Examples:
   wb worktree new api fix-login           a new branch <prefix>/fix-login
   wb worktree new api feature/search      an existing branch, checked out as is
+  wb worktree new api,web fix-login       the same new branch in two repos
   wb worktree new api --pr 123            pull request #123
   wb worktree new api spike --base v2.0   a new branch starting at v2.0
   wb worktree new api fix-login --plan fix-login
@@ -344,7 +346,7 @@ Usage: wb worktree remove [OPTIONS] <REPO> <WORKTREE>
 
 Arguments:
   <REPO>
-          Repo name
+          Repo name, or several, comma-separated (api,web)
 
   <WORKTREE>
           Worktree directory name, or the branch checked out in it
