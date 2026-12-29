@@ -102,15 +102,23 @@ fn connect(
     dest: &Path,
 ) -> Result<()> {
     let name = &recorded.name;
-    if git::has_remote(dest) {
-        bail!(
-            "repos/{name} already has a remote, but workbay.toml has no URL for it; record it \
-             there by hand, or remove the remote first"
-        );
-    }
-    git::add_remote(dest, "origin", url)?;
+    // An `origin` someone already pointed at this URL (to push by hand) is fine.
+    let added = match git::remote_url(dest, "origin") {
+        Some(existing) if existing == url => false,
+        Some(existing) => bail!(
+            "repos/{name}'s origin is {}, not {}; fix one of them first",
+            git::display_url(&existing),
+            git::display_url(url)
+        ),
+        None => {
+            git::add_remote(dest, "origin", url)?;
+            true
+        }
+    };
     let undo = |err: anyhow::Error| {
-        let _ = git::remove_remote(dest, "origin");
+        if added {
+            let _ = git::remove_remote(dest, "origin");
+        }
         err
     };
     git::fetch(dest).map_err(|err| {
@@ -120,8 +128,12 @@ fn connect(
         )))
     })?;
     // A host that started the repo with a README: pushing would be rejected, and
-    // worktrees would start from the host's commit, not ours.
-    if git::has_remote_branches(dest) {
+    // worktrees would start from the host's commit, not ours. Our own history, pushed by
+    // hand, is fine.
+    let foreign = git::remote_branches(dest)
+        .iter()
+        .any(|branch| !git::is_ancestor(dest, branch, "HEAD"));
+    if foreign {
         return Err(undo(anyhow::anyhow!(
             "{} already has commits of its own; create the repo empty on your host (no README \
              or license), or push repos/{name}'s history there yourself and run this again",
@@ -163,13 +175,23 @@ fn connect(
 }
 
 /// Clones a repo for `wb repo add`, saying what to check when it fails.
-fn clone(url: &str, dest: &Path) -> Result<()> {
+fn clone(url: &str, dest: &Path, name: &str) -> Result<()> {
     git::clone(url, dest, false).with_context(|| {
         format!(
             "couldn't clone {} (check the URL or path, and that you can reach it)",
             git::display_url(url)
         )
-    })
+    })?;
+    // An empty repo has no default branch to learn, and nothing to branch from.
+    if !git::has_commits(dest) {
+        let _ = fs::remove_dir_all(dest);
+        bail!(
+            "{} is empty; start it here with `wb repo new {name}`, then connect it with \
+             `wb repo add <url> --name {name}`",
+            git::display_url(url)
+        );
+    }
+    Ok(())
 }
 
 fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) -> Result<()> {
@@ -191,6 +213,8 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     // Adding a repo that's already in the workspace updates its reason, and clones it if
     // it isn't cloned here yet (a teammate added it, say).
     let recorded = workspace.manifest.repo(&name);
+    // Written to below (a clone, or a remote): never through a symlink.
+    workspace::reject_symlinks(&workspace.root, &Path::new("repos").join(&name))?;
     // Started with `wb repo new`: connect it to the remote just created for it.
     if let Some(recorded) = recorded.filter(|r| r.url.is_empty() && dest.join(".git").exists()) {
         return connect(workspace, recorded, &url, why, &dest);
@@ -237,7 +261,7 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     }
 
     fs::create_dir_all(workspace.repos_dir())?;
-    clone(&url, &dest)?;
+    clone(&url, &dest, &name)?;
     let default_branch = git::default_branch(&dest)?;
     let why = why
         .map(|why| why.trim().to_owned())
@@ -332,10 +356,11 @@ fn list(workspace: &Workspace, json: bool) -> Result<()> {
                 } else {
                     repo.default_branch.clone()
                 },
-                if cloned {
-                    "yes".to_owned()
-                } else {
-                    "no (run `wb sync`)".to_owned()
+                match (cloned, repo.url.is_empty()) {
+                    (true, false) => "yes".to_owned(),
+                    (true, true) => "yes, local only (no remote)".to_owned(),
+                    (false, false) => "no (run `wb sync`)".to_owned(),
+                    (false, true) => "no (not published yet)".to_owned(),
                 },
                 if repo.why.is_empty() {
                     "-".to_owned()
@@ -378,6 +403,14 @@ fn remove(workspace: &Workspace, name: &str, force: bool) -> Result<()> {
                 bail!(
                     "repos/{name} has {}; commit them or pass --force",
                     ui::count(changes, "uncommitted change", "uncommitted changes")
+                );
+            }
+            // With no remote, nothing anywhere else has its commits.
+            if !git::has_remote(&dir) {
+                bail!(
+                    "repos/{name} has no remote, so its commits exist only here; push it \
+                     somewhere first (`wb repo add <url> --name {name}` connects it), or pass \
+                     --force to delete them"
                 );
             }
             let unpushed = git::unpushed_branch_commits(&dir)?;

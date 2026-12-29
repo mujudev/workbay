@@ -716,6 +716,15 @@ pub fn recreatable(
     }
     let main = workspace.repo_dir(repo);
     if !main.join(".git").exists() {
+        if workspace
+            .manifest
+            .repo(repo)
+            .is_some_and(|listed| listed.url.is_empty())
+        {
+            return Err(Some(format!(
+                "{repo} isn't published yet (started with `wb repo new` on another machine)"
+            )));
+        }
         return Err(Some(format!(
             "repos/{repo} isn't cloned; run `wb sync` first"
         )));

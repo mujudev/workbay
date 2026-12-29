@@ -157,7 +157,7 @@ Worktrees no plan claims are listed after the plans, then any drift: places wher
 
 Each comes with what to do about it. `wb plan check` lists them (offline, so as of the last fetch, and without merged pull requests) and exits 1 when there are any, for scripts and agent hooks; `wb plan check <plan>` checks one plan. `wb brief` and `wb doctor` show them too, and also point out an active plan that still has the template's text in sections like Goal or Steps.
 
-A branch with no upstream shows how many of its commits are on no remote yet (`no upstream, 2 unpushed` in `wb status`, `unpushed` in its JSON).
+A branch with no upstream shows how many of its commits are on no remote yet (`no upstream, 2 unpushed` in `wb status`, `unpushed` in its JSON). A repo with no remote at all (see [A repo that doesn't exist yet](#a-repo-that-doesnt-exist-yet)) shows `local only (no remote)` (`local_only` in JSON), and `wb doctor` warns about it until it's connected.
 
 `wb plan check --hook` is for agent hooks. It reads the hook's JSON on stdin and reminds the session about unlogged commits in the worktree it's in (or in every plan, at the workspace root). Claude Code's layer runs it twice:
 

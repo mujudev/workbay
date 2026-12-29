@@ -640,7 +640,13 @@ pub fn remove_checked(
         }
     }
     // With no remote there's nowhere to push; the branch outlives the worktree unless git
-    // considers it merged, so nothing is lost.
+    // considers it merged, so nothing is lost. A detached HEAD has no branch to keep it.
+    if safety == Safety::KeepWork && !git::has_remote(path) && !git::head_on_a_branch(path) {
+        bail!(
+            "{label} has commits not on any branch (its HEAD is detached, and the repo has no \
+             remote); put them on a branch (`git switch -c <name>`), or pass --force"
+        );
+    }
     if safety == Safety::KeepWork && git::has_remote(path) {
         let unpushed = git::unpushed_commits(path)?;
         if unpushed > 0 {

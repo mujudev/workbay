@@ -135,14 +135,37 @@ pub fn remove_remote(dir: &Path, name: &str) -> Result<()> {
 }
 
 /// What branches of a repo are compared against: `origin/<default>`, or the local
-/// default branch while the remote doesn't have it (no remote yet, or not pushed yet).
+/// default branch while the remote has no branches (no remote yet, or not pushed yet).
+/// A remote with branches but no `<default>` (renamed, say) stays an error for git to
+/// report, not a quiet fallback to a stale local branch.
 pub fn base_ref(dir: &Path, default: &str) -> String {
-    let remote = format!("origin/{default}");
-    if ref_exists(dir, &format!("refs/remotes/{remote}")) {
-        remote
+    if has_remote_branches(dir) {
+        format!("origin/{default}")
     } else {
         default.to_owned()
     }
+}
+
+/// The remote branches of `origin` here (as of the last fetch), as full refs.
+pub fn remote_branches(dir: &Path) -> Vec<String> {
+    process::output(git(dir).args(["for-each-ref", "--format=%(refname)", "refs/remotes/origin"]))
+        .map(|refs| refs.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Whether some local branch has HEAD's commit (a detached HEAD may have commits no
+/// branch has).
+pub fn head_on_a_branch(dir: &Path) -> bool {
+    // Not `git branch --contains`, which lists the detached HEAD itself.
+    process::output(git(dir).args([
+        "for-each-ref",
+        "--count=1",
+        "--format=x",
+        "--contains",
+        "HEAD",
+        "refs/heads",
+    ]))
+    .is_ok_and(|branches| !branches.trim().is_empty())
 }
 
 pub fn add_remote(dir: &Path, name: &str, url: &str) -> Result<()> {

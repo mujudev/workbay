@@ -2055,3 +2055,249 @@ fn a_repo_with_a_remote_never_guesses_its_default_branch() {
         .failure()
         .stderr(contains("can't work out the default branch"));
 }
+
+#[test]
+fn a_repo_with_no_remote_is_shown_as_local_only() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "api"])
+        .assert()
+        .success();
+    // Everywhere it's listed, it says its commits exist only here.
+    let status = env.stdout(&root, &["status", "--offline"]);
+    assert_eq!(status.matches("local only").count(), 2, "{status}");
+    let rows = env.json(&root, &["status", "--offline", "--json"]);
+    assert_eq!(rows["worktrees"][0]["local_only"], true, "{rows}");
+    assert!(env.stdout(&root, &["brief"]).contains("local only"));
+    env.wb(&root)
+        .args(["repo", "ls"])
+        .assert()
+        .success()
+        .stdout(contains("yes, local only"));
+    env.wb(&root).arg("doctor").assert().stdout(
+        contains("warn  repos/payments has no remote")
+            .and(contains("wb repo add <url> --name payments")),
+    );
+    // Deleting it would delete its only copy.
+    env.wb(&root)
+        .args(["worktree", "rm", "payments", "api"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["repo", "rm", "payments"])
+        .assert()
+        .failure()
+        .stderr(contains("has no remote, so its commits exist only here"));
+}
+
+#[test]
+fn a_repo_nobody_published_yet_is_named_as_such() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let manifest = format!(
+        "{}\n[[repo]]\nname = \"payments\"\nurl = \"\"\n",
+        read(&root.join("workbay.toml"))
+    );
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("not published yet: payments").and(contains("run `wb sync`").not()));
+    env.wb(&root)
+        .args(["repo", "ls"])
+        .assert()
+        .stdout(contains("no (not published yet)"));
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "api"])
+        .assert()
+        .failure()
+        .stderr(contains("isn't published yet"));
+}
+
+#[test]
+fn recreating_a_plans_worktree_in_an_unpublished_repo_says_why_it_cant() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.stdout(&root, &["plan", "new", "Build payments"]);
+    env.wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "payments",
+            "api",
+            "--plan",
+            "build-payments",
+        ])
+        .assert()
+        .success();
+    env.git(&root, &["add", "-A"]);
+    env.git(&root, &["commit", "-qm", "plan: build payments"]);
+    let remote = env.path().join("workspace.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.git(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    env.git(&root, &["push", "-q", "-u", "origin", "HEAD"]);
+    let clone = env.path().join("teammate");
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    env.wb(&clone)
+        .args(["worktree", "new", "--plan", "build-payments"])
+        .assert()
+        .stderr(contains("payments isn't published yet"));
+}
+
+#[test]
+fn connecting_accepts_a_remote_that_already_has_the_repos_history() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["repo", "new", "ledger2"])
+        .assert()
+        .success();
+    // Pushed by hand first: the host has exactly our history.
+    for (name, add_origin) in [("payments", false), ("ledger2", true)] {
+        let repo = root.join("repos").join(name);
+        let remote = env.path().join(format!("hosted/{name}.git"));
+        env.git(
+            &env.path(),
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+        );
+        if add_origin {
+            env.git(
+                &repo,
+                &["remote", "add", "origin", remote.to_str().unwrap()],
+            );
+            env.git(&repo, &["push", "-q", "-u", "origin", "HEAD"]);
+        } else {
+            env.git(&repo, &["push", "-q", remote.to_str().unwrap(), "HEAD"]);
+        }
+        env.wb(&root)
+            .args(["repo", "add", remote.to_str().unwrap(), "--name", name])
+            .assert()
+            .success();
+        assert!(
+            read(&root.join("workbay.toml")).contains(&format!("url = \"{}\"", remote.display()))
+        );
+    }
+}
+
+#[test]
+fn a_detached_worktree_in_a_repo_with_no_remote_keeps_its_commits() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "api"])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/payments/api");
+    env.git(&worktree, &["checkout", "-q", "--detach"]);
+    env.git(
+        &worktree,
+        &["commit", "-q", "--allow-empty", "-m", "detached work"],
+    );
+    // No branch has that commit: removing the worktree would lose it.
+    env.wb(&root)
+        .args(["worktree", "rm", "payments", "api"])
+        .assert()
+        .failure()
+        .stderr(contains("not on any branch"));
+}
+
+#[test]
+fn a_stale_remote_default_branch_is_an_error_not_a_quiet_fallback() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let main = root.join("repos/app");
+    // The remote renamed its default branch: origin/main is gone, origin/HEAD still
+    // names it, and other remote branches exist.
+    let head = env.git(&main, &["rev-parse", "HEAD"]);
+    env.git(
+        &main,
+        &["update-ref", "refs/remotes/origin/trunk", head.trim()],
+    );
+    env.git(&main, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    env.git(&main, &["remote", "set-url", "origin", "/nowhere/app.git"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "task"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn adding_an_empty_repo_points_to_repo_new() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let empty = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", empty.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args(["repo", "add", empty.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(contains("is empty").and(contains("wb repo new payments")));
+    assert!(!root.join("repos/payments").exists());
+    assert!(!read(&root.join("workbay.toml")).contains("payments"));
+}
+
+#[test]
+fn connecting_never_writes_through_a_symlink() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let elsewhere = env.path().join("elsewhere");
+    env.git(&env.path(), &["init", "-q", elsewhere.to_str().unwrap()]);
+    fs::create_dir_all(root.join("repos")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.join("repos/payments")).unwrap();
+    let manifest = format!(
+        "{}\n[[repo]]\nname = \"payments\"\nurl = \"\"\n",
+        read(&root.join("workbay.toml"))
+    );
+    fs::write(root.join("workbay.toml"), manifest).unwrap();
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("symlink"));
+    assert_eq!(env.git(&elsewhere, &["remote"]).trim(), "");
+}

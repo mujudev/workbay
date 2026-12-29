@@ -17,6 +17,10 @@ use crate::{git, github, json, parallel, plan_state, plans, ui};
 
 /// One clone or worktree.
 #[derive(Clone, Debug, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one checkout, each a field of `wb status --json`"
+)]
 pub struct Row {
     pub repo: String,
     pub branch: Option<String>,
@@ -32,6 +36,8 @@ pub struct Row {
     /// An upstream is configured but git can't compare against it: deleted on the remote
     /// (after a merge, often), or never fetched.
     pub upstream_gone: bool,
+    /// The repo has no remote (`wb repo new`): its commits exist only on this machine.
+    pub local_only: bool,
     pub pull_request: Option<String>,
     /// The claiming plan as "file (status)", for the table.
     pub plan: Option<String>,
@@ -294,6 +300,7 @@ fn row(
         ahead: None,
         unpushed: None,
         upstream_gone: false,
+        local_only: false,
         pull_request: None,
         plan,
         plan_file,
@@ -304,6 +311,7 @@ fn row(
     }
     let summary = git::summary(&worktree.path).unwrap_or_default();
     row.changes = summary.changes;
+    row.local_only = !git::has_remote(&worktree.path);
     if let Some((behind, ahead)) = summary.behind_ahead {
         row.behind = Some(behind);
         row.ahead = Some(ahead);
@@ -371,6 +379,7 @@ pub fn table(rows: &[Row]) -> String {
                 },
                 match (row.behind, row.ahead) {
                     (Some(behind), Some(ahead)) => format!("-{behind} +{ahead}"),
+                    _ if row.local_only => "local only (no remote)".to_owned(),
                     _ if row.upstream_gone => "upstream gone".to_owned(),
                     _ => match row.unpushed {
                         Some(unpushed) if unpushed > 0 => {

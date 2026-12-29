@@ -85,6 +85,16 @@ impl Workspace {
         vars::validate_name("repo", repo)?;
         let dir = self.repo_dir(repo);
         if !dir.join(".git").exists() {
+            if self
+                .manifest
+                .repo(repo)
+                .is_some_and(|listed| listed.url.is_empty())
+            {
+                bail!(
+                    "{repo} isn't published yet: it was started with `wb repo new` on another \
+                     machine; once it exists on your host, `wb repo add <url> --name {repo}`"
+                );
+            }
             // Listed but not cloned here: `wb sync` is the fix. Otherwise maybe a typo of a
             // repo the workspace has, a closer match for a short name.
             if self.manifest.repo(repo).is_none() {

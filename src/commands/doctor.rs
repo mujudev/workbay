@@ -252,27 +252,7 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
     {
         report.check(Check::Warn, prefix.describe());
     }
-    let missing: Vec<&str> = workspace
-        .manifest
-        .repos
-        .iter()
-        .filter(|repo| !workspace.repo_dir(&repo.name).join(".git").exists())
-        .map(|repo| repo.name.as_str())
-        .collect();
-    if missing.is_empty() {
-        report.check(
-            Check::Ok,
-            format_args!(
-                "{} cloned",
-                ui::count(workspace.manifest.repos.len(), "repo", "repos")
-            ),
-        );
-    } else {
-        report.check(
-            Check::Warn,
-            format_args!("not cloned: {}; run `wb sync`", missing.join(", ")),
-        );
-    }
+    repo_checks(report, &workspace);
     plan_checks(report, &workspace, config);
     documents(report, &workspace, strict);
     if let Some(config) = config
@@ -334,6 +314,58 @@ fn drift(
     }
     for finding in plan_state::main_clone_edits(workspace, &rows) {
         report.check(Check::Warn, finding);
+    }
+}
+
+/// Repos listed and not cloned, not published yet, or with no remote (their commits
+/// exist only on this machine).
+fn repo_checks(report: &mut Report, workspace: &Workspace) {
+    let cloned =
+        |repo: &&crate::manifest::Repo| workspace.repo_dir(&repo.name).join(".git").exists();
+    let repos = &workspace.manifest.repos;
+    let missing: Vec<&str> = repos
+        .iter()
+        .filter(|repo| !cloned(repo) && !repo.url.is_empty())
+        .map(|repo| repo.name.as_str())
+        .collect();
+    let unpublished: Vec<&str> = repos
+        .iter()
+        .filter(|repo| !cloned(repo) && repo.url.is_empty())
+        .map(|repo| repo.name.as_str())
+        .collect();
+    if missing.is_empty() && unpublished.is_empty() {
+        report.check(
+            Check::Ok,
+            format_args!("{} cloned", ui::count(repos.len(), "repo", "repos")),
+        );
+    }
+    if !missing.is_empty() {
+        report.check(
+            Check::Warn,
+            format_args!("not cloned: {}; run `wb sync`", missing.join(", ")),
+        );
+    }
+    if !unpublished.is_empty() {
+        report.check(
+            Check::Warn,
+            format_args!(
+                "not published yet: {} (started on someone's machine with `wb repo new`); once \
+                 it exists, `wb repo add <url> --name <name>`",
+                unpublished.join(", ")
+            ),
+        );
+    }
+    for repo in repos.iter().filter(cloned) {
+        if !git::has_remote(&workspace.repo_dir(&repo.name)) {
+            report.check(
+                Check::Warn,
+                format_args!(
+                    "repos/{name} has no remote, so its commits exist only on this machine; \
+                     create it wherever you host code, then `wb repo add <url> --name {name}`",
+                    name = repo.name
+                ),
+            );
+        }
     }
 }
 
