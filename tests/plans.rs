@@ -945,3 +945,15 @@ fn naming_a_plan_by_its_worktree_prefers_open_plans() {
         .success()
         .stdout(contains("# New rounding work"));
 }
+
+#[test]
+fn plan_new_fills_in_your_name_to_claim_it() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["plan", "new", "Fix login"])
+        .env("WORKBAY_AUTHOR", "claude")
+        .assert()
+        .success()
+        .stderr(contains("owner=claude"));
+}

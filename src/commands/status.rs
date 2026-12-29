@@ -180,9 +180,29 @@ fn plan_table(views: &[PlanView<'_>]) -> String {
             let worktrees: Vec<String> = view
                 .rows
                 .iter()
-                .map(|row| match row.pull_request.as_deref() {
-                    Some(pr) if pr != "-" && pr != "?" => format!("{} ({pr})", row.path),
-                    _ => row.path.clone(),
+                .map(|row| {
+                    // What the worktree still needs, so the plan's table shows it.
+                    let mut notes = Vec::new();
+                    if let Some(pr) = row
+                        .pull_request
+                        .as_deref()
+                        .filter(|pr| !matches!(*pr, "-" | "?"))
+                    {
+                        notes.push(pr.to_owned());
+                    }
+                    if row.local_only {
+                        notes.push("local only".to_owned());
+                    } else if row.behind.is_none() && !row.upstream_gone && !row.missing {
+                        notes.push(match row.unpushed {
+                            Some(n) if n > 0 => format!("no upstream, {n} unpushed"),
+                            _ => "no upstream".to_owned(),
+                        });
+                    }
+                    if notes.is_empty() {
+                        row.path.clone()
+                    } else {
+                        format!("{} ({})", row.path, notes.join("; "))
+                    }
                 })
                 .collect();
             vec![

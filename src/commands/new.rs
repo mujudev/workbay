@@ -132,9 +132,15 @@ fn suggest_worktree(workspace: &Workspace, file_name: &str) {
     } else {
         ""
     };
+    // An agent's name is in WORKBAY_AUTHOR; it shouldn't have to work it out.
+    let me = std::env::var("WORKBAY_AUTHOR")
+        .ok()
+        .and_then(|author| plans::clean_author(&author))
+        .filter(|author| plans::is_plain_name(author))
+        .unwrap_or_else(|| "<your name>".to_owned());
     ui::note(format_args!(
         "next: {first}start it in a worktree with `wb worktree new {repo} <topic> --plan \
-         {slug}`, and claim it if you're driving it: `wb plan set {slug} owner=<your name>`"
+         {slug}`, and claim it if you're driving it: `wb plan set {slug} owner={me}`"
     ));
 }
 

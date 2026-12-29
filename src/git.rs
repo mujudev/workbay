@@ -203,9 +203,10 @@ pub fn resolves(dir: &Path, rev: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the repo at `dir` has any remote at all.
+/// Whether the repo at `dir` has an `origin`, the remote wb fetches, pushes, and compares
+/// against. A remote by another name leaves it local only, as far as wb is concerned.
 pub fn has_remote(dir: &Path) -> bool {
-    process::output(git(dir).arg("remote")).is_ok_and(|remotes| !remotes.trim().is_empty())
+    remote_url(dir, "origin").is_some()
 }
 
 fn origin_head(dir: &Path) -> Option<String> {

@@ -2566,7 +2566,7 @@ fn two_repo_workspace(env: &Env) -> PathBuf {
 fn one_worktree_new_makes_the_same_branch_in_several_repos() {
     let env = Env::new();
     let root = two_repo_workspace(&env);
-    let output = env
+    let assert = env
         .wb(&root)
         .args([
             "worktree",
@@ -2577,10 +2577,15 @@ fn one_worktree_new_makes_the_same_branch_in_several_repos() {
             "shared-work",
         ])
         .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
+        .success();
+    // Each repo's lines say which repo they're about, and where the rest went.
+    let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+    assert!(stderr.contains("api: "), "{stderr}");
+    assert!(
+        stderr.contains("also made worktrees/api/shared"),
+        "{stderr}"
+    );
+    let output = assert.get_output().stdout.clone();
     // One path printed, so `cd "$(wb worktree new ...)"` still works: the first repo's.
     assert_eq!(
         String::from_utf8(output).unwrap().trim(),
@@ -2604,11 +2609,30 @@ fn one_worktree_new_makes_the_same_branch_in_several_repos() {
     assert!(recorded.contains(&"worktrees/app/shared"), "{plan}");
     assert!(recorded.contains(&"worktrees/api/shared"), "{plan}");
 
-    // Inside one, the brief names the plan's worktrees in the other repos.
+    // Inside one, the brief shows the plan's worktrees in the other repos, in its table.
     let brief = env.stdout(&root.join("worktrees/app/shared"), &["brief"]);
     assert!(brief.contains("worktrees/api/shared"), "{brief}");
+    assert!(
+        brief
+            .lines()
+            .any(|line| line.contains(" api ") && line.contains("tester/shared")),
+        "{brief}"
+    );
+    // The plan table says what still needs a push.
+    let by_plan = env.stdout(&root, &["status", "--by-plan", "--offline"]);
+    assert!(
+        by_plan.contains("worktrees/api/shared (no upstream)"),
+        "{by_plan}"
+    );
 
-    // And they go together.
+    // And they go together. A refusal names its repo, and says nothing was removed.
+    fs::write(root.join("worktrees/app/shared/wip.txt"), "wip\n").unwrap();
+    env.wb(&root)
+        .args(["worktree", "rm", "app,api", "shared"])
+        .assert()
+        .failure()
+        .stderr(contains("app:").and(contains("nothing removed")));
+    fs::remove_file(root.join("worktrees/app/shared/wip.txt")).unwrap();
     env.wb(&root)
         .args(["worktree", "rm", "app,api", "shared"])
         .assert()
@@ -2768,4 +2792,70 @@ fn a_connected_repo_nobody_pushed_yet_is_named_as_such() {
         .success()
         .stderr(contains("payments: not pushed to yet"));
     assert!(!root.join("repos/payments").exists());
+}
+
+#[test]
+fn connecting_keeps_the_default_branch_repo_new_recorded() {
+    let env = Env::new();
+    let root = new_repo_with_work(&env);
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let repo = root.join("repos/payments");
+    env.git(
+        &repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    // Only the task branch pushed, and the host made it its default.
+    env.git(
+        &root.join("worktrees/payments/api"),
+        &["push", "-q", "-u", "origin", "HEAD"],
+    );
+    env.git(&remote, &["symbolic-ref", "HEAD", "refs/heads/tester/api"]);
+    let branch = env.git(&repo, &["branch", "--show-current"]);
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+    let manifest = read(&root.join("workbay.toml"));
+    assert!(
+        manifest.contains(&format!("default_branch = \"{}\"", branch.trim())),
+        "{manifest}"
+    );
+}
+
+#[test]
+fn a_remote_not_named_origin_leaves_a_repo_local_only() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.git(
+        &root.join("repos/payments"),
+        &["remote", "add", "github", remote.to_str().unwrap()],
+    );
+    assert!(
+        env.stdout(&root, &["status", "--offline"])
+            .contains("local only")
+    );
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "api"])
+        .assert()
+        .success()
+        .stderr(contains("git push -u origin").not());
 }

@@ -62,6 +62,8 @@ fn new_in(workspace: &Workspace, args: &WorktreeNewArgs, repos: &str) -> Result<
     let fetch = expected.is_empty();
     let mut made: Vec<PathBuf> = Vec::new();
     for repo in &names {
+        // Several repos: each one's lines say which it is.
+        let _scope = (names.len() > 1).then(|| ui::Scope::new(repo));
         match new(workspace, args, repo, fetch) {
             Ok(path) => made.push(path),
             Err(err) if made.is_empty() && !expected.iter().any(|path| path.exists()) => {
@@ -82,6 +84,17 @@ fn new_in(workspace: &Workspace, args: &WorktreeNewArgs, repos: &str) -> Result<
         }
     }
     let first = made.first().context("no repo named")?;
+    if made.len() > 1 {
+        let rest: Vec<String> = made[1..]
+            .iter()
+            .map(|path| workspace.relative(path))
+            .collect();
+        ui::note(format_args!(
+            "also made {} (the path printed is {}'s)",
+            rest.join(", "),
+            names[0]
+        ));
+    }
     println!("{}", first.display());
     shell::request_cd(first)?;
     Ok(())
@@ -175,13 +188,15 @@ fn remove_in(workspace: &Workspace, repos: &str, target: &str, force: bool) -> R
     let mut removed: Vec<&str> = Vec::new();
     for repo in &names {
         if let Err(err) = remove(workspace, repo, target, force) {
-            if removed.is_empty() {
+            if names.len() == 1 {
                 return Err(err);
             }
-            return Err(err.context(format!(
-                "removed {target} from {} before {repo} refused",
-                removed.join(", ")
-            )));
+            let done = if removed.is_empty() {
+                "nothing removed".to_owned()
+            } else {
+                format!("removed {target} from {} first", removed.join(", "))
+            };
+            return Err(err.context(format!("{repo}: refused ({done})")));
         }
         removed.push(repo);
     }

@@ -41,12 +41,44 @@ pub fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+thread_local! {
+    /// What the notes and warnings printed now are about (a repo, when one command works
+    /// in several), set by `Scope`.
+    static SCOPE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While alive, notes and warnings start with `label: `.
+pub struct Scope;
+
+impl Scope {
+    pub fn new(label: &str) -> Self {
+        SCOPE.with(|scope| *scope.borrow_mut() = Some(label.to_owned()));
+        Self
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        SCOPE.with(|scope| *scope.borrow_mut() = None);
+    }
+}
+
+fn scope() -> String {
+    SCOPE.with(|scope| {
+        scope
+            .borrow()
+            .as_ref()
+            .map(|label| format!("{label}: "))
+            .unwrap_or_default()
+    })
+}
+
 pub fn note(message: impl Display) {
-    anstream::eprintln!("{PREFIX} {message}");
+    anstream::eprintln!("{PREFIX} {}{message}", scope());
 }
 
 pub fn warn(message: impl Display) {
-    anstream::eprintln!("{PREFIX} {WARNING}warning:{WARNING:#} {message}");
+    anstream::eprintln!("{PREFIX} {WARNING}warning:{WARNING:#} {}{message}", scope());
 }
 
 pub fn error(err: &anyhow::Error) {

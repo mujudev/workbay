@@ -142,12 +142,17 @@ fn connect(
             git::display_url(url)
         )));
     }
-    let default_branch = git::default_branch(dest).map_err(undo)?;
-    // Before the remote has it: remembered, so a task branch pushed first doesn't leave
-    // the default branch unknown.
-    if !git::ref_exists(dest, "refs/remotes/origin/HEAD") {
-        git::set_origin_head(dest, &default_branch).map_err(undo)?;
-    }
+    // The branch `wb repo new` started on, not whatever the host made its default (a
+    // task branch pushed first, say); remembered as the remote's default, so it's never
+    // guessed later.
+    let recorded_default = Some(recorded.default_branch.clone())
+        .filter(|branch| !branch.is_empty())
+        .filter(|branch| git::ref_exists(dest, &format!("refs/heads/{branch}")));
+    let default_branch = match recorded_default {
+        Some(branch) => branch,
+        None => git::default_branch(dest).map_err(undo)?,
+    };
+    git::set_origin_head(dest, &default_branch).map_err(undo)?;
     let why = why
         .map(str::trim)
         .filter(|why| !why.is_empty())

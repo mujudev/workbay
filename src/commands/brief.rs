@@ -97,7 +97,25 @@ fn render() -> Result<String> {
         .filter(|view| claimant.is_some_and(|p| p.file_name == view.plan.file_name))
         .collect();
     let drift = plan_state::findings(&mine, &[]);
-    Ok(worktree_brief(&workspace, &plans, row, &state, &drift))
+    // A task across repos: its other worktrees go in the table too, so this session sees
+    // the state of the rest of the change.
+    let siblings: Vec<Row> = claimant
+        .map(|plan| {
+            rows.as_deref()
+                .unwrap_or_default()
+                .iter()
+                .filter(|other| other.path != row.path && !other.main_clone)
+                .filter(|other| {
+                    plans::claiming_plan(&plans, &other.repo, &other.path, other.branch.as_deref())
+                        .is_some_and(|p| p.file_name == plan.file_name)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(worktree_brief(
+        &workspace, &plans, row, &siblings, &state, &drift,
+    ))
 }
 
 /// What the root brief's "Needs attention" starts from.
@@ -213,6 +231,7 @@ fn worktree_brief(
     workspace: &Workspace,
     plans: &[Plan],
     row: &Row,
+    siblings: &[Row],
     state: &dyn Fn(&Plan) -> String,
     drift: &[String],
 ) -> String {
@@ -228,7 +247,9 @@ fn worktree_brief(
         workspace.name(),
         workspace.root.display()
     );
-    push_table(&mut out, std::slice::from_ref(row));
+    let mut shown = vec![row.clone()];
+    shown.extend_from_slice(siblings);
+    push_table(&mut out, &shown);
     out.push('\n');
 
     let plan = plans::claiming_plan(plans, &row.repo, &row.path, row.branch.as_deref());
