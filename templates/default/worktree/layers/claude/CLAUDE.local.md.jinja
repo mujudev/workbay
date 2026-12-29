@@ -9,7 +9,7 @@ Before anything else:
 3. After each commit here, log it with `wb plan note "<what it did; what's next>"` (this worktree's plan is the default), then commit the plan edit to the workspace: `git -C "$(wb root)" add -- <plan path> && git -C "$(wb root)" commit -m "plan: …" -- <plan path>`. A Stop hook reminds you of either.
 4. The plan's fields (`status`, `waiting_on`, steps) are its main session's, the one its `owner` names; `wb brief` says whether that's you. Otherwise, report back instead of changing them.
 {% if created_branch %}
-5. `wb worktree new` created `{{ created_branch }}` for this task, so pushing it is fine: `git push -u origin {{ created_branch | shell }}` the first time (it has no upstream yet), then `git push`. Ask before pushing any other branch.
+5. `wb worktree new` created `{{ created_branch }}` for this task, so pushing it is fine: `git push -u origin {{ created_branch | shell }}` the first time (it has no upstream yet), then `git push`. If `git remote` shows no `origin`, the repo isn't on a host yet: ask the user to create it, then `wb repo add <url> --name {{ repo }}` connects it. Ask before pushing any other branch.
 {% else %}
 5. This worktree checked out a branch that already existed (shared, or someone's pull request): ask before pushing it.
 {% endif %}

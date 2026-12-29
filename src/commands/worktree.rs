@@ -226,8 +226,22 @@ fn start_point(workspace: &Workspace, main: &Path, repo: &str) -> Result<String>
     // Offline, or in an agent sandbox without SSH keys, a worktree from the last fetch
     // beats no worktree.
     let fetched = git::fetch(main);
-    // A remote that's still empty (connected, not pushed yet) has no default branch.
-    let start = git::base_ref(main, &git::default_branch(main)?);
+    let default = git::default_branch(main)?;
+    // A remote that's still empty (connected, not pushed yet) starts from the local branch;
+    // one with branches but not this one (a task branch pushed first, or a rename) can't.
+    let start = if git::has_remote_branches(main) {
+        let start = format!("origin/{default}");
+        if !git::ref_exists(main, &format!("refs/remotes/{start}")) {
+            bail!(
+                "origin has no {default} branch; if repos/{repo} was just connected, push its \
+                 default branch first: `git -C repos/{repo} push -u origin {}`",
+                shell::word(&default)
+            );
+        }
+        start
+    } else {
+        default
+    };
     if let Err(err) = fetched {
         ui::warn(format_args!("couldn't fetch {repo}: {err:#}"));
         ui::note(format_args!(
@@ -304,6 +318,11 @@ fn check_out_branch(
     let value = if created { branch.as_str() } else { "" };
     let _ = records::set(workspace, repo, records::CREATED, &path, value);
     match (created, upstream_exists) {
+        // A repo with no remote (`wb repo new`) has nowhere to push yet.
+        (true, _) if !git::has_remote(main) => ui::note(format_args!(
+            "created worktree for {branch}, a new branch; {repo} has no remote yet, so push \
+             once it's connected (`wb repo add <url> --name {repo}`)"
+        )),
         // A new branch has no upstream yet, so a plain `git push` fails the first time.
         (true, _) => ui::note(format_args!(
             "created worktree for {branch}, a new branch; push it the first time with \

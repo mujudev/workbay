@@ -531,6 +531,24 @@ fn plan_note_says_how_to_commit_the_plan() {
 }
 
 #[test]
+fn plan_note_commit_hints_cut_long_entries_at_a_word() {
+    let env = Env::new();
+    let (root, _) = workspace_with_plan(&env, "Fix login");
+    env.wb(&root)
+        .args([
+            "plan",
+            "note",
+            "fix-login",
+            "Stub GET /payments/health behind the auth verify middleware; next: tests",
+        ])
+        .assert()
+        .success()
+        .stderr(contains(
+            "-m 'plan: fix-login: Stub GET /payments/health behind the auth verify…'",
+        ));
+}
+
+#[test]
 fn with_one_open_plan_the_error_names_it() {
     let env = Env::new();
     let (root, plan) = workspace_with_plan(&env, "Fix login");

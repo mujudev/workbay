@@ -2165,6 +2165,8 @@ fn recreating_a_plans_worktree_in_an_unpublished_repo_says_why_it_cant() {
         .args(["worktree", "new", "--plan", "build-payments"])
         .assert()
         .stderr(contains("payments isn't published yet"));
+    // Not drift on this machine: the plan is right, the repo just isn't out yet.
+    env.wb(&clone).args(["plan", "check"]).assert().success();
 }
 
 #[test]
@@ -2300,4 +2302,251 @@ fn connecting_never_writes_through_a_symlink() {
         .failure()
         .stderr(contains("symlink"));
     assert_eq!(env.git(&elsewhere, &["remote"]).trim(), "");
+}
+
+#[test]
+fn a_repo_with_no_remote_gets_hints_that_fit_it() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    // Who creates the remote, and that it must be empty.
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success()
+        .stderr(contains("an empty repo").and(contains("no README")));
+    assert!(
+        read(&root.join("workbay.toml")).contains("url = \"\" # no remote yet"),
+        "{}",
+        read(&root.join("workbay.toml"))
+    );
+    // No `git push -u origin` while there's no origin.
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "api"])
+        .assert()
+        .success()
+        .stderr(
+            contains("git push -u origin")
+                .not()
+                .and(contains("no remote yet")),
+        );
+    let notes = read(&root.join("worktrees/payments/api/CLAUDE.local.md"));
+    assert!(notes.contains("no `origin`"), "{notes}");
+    // Connecting lists every first push: the default branch and the worktrees' branches.
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success()
+        .stderr(
+            contains("git -C worktrees/payments/api push -u origin tester/api")
+                .and(contains("a local path")),
+        );
+}
+
+#[test]
+fn long_titles_are_cut_at_a_word() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let path = env.stdout(
+        &root,
+        &[
+            "new",
+            "decision",
+            "Payments verifies tokens in the service with auths verify middleware",
+        ],
+    );
+    assert!(
+        path.trim()
+            .ends_with("0001-payments-verifies-tokens-in-the-service-with-auths-verify.md"),
+        "{path}"
+    );
+}
+
+#[test]
+fn brief_names_a_plans_missing_worktrees_once() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("api").to_str().unwrap()])
+        .assert()
+        .success();
+    env.stdout(&root, &["plan", "new", "Shared work"]);
+    for repo in ["app", "api"] {
+        env.wb(&root)
+            .args(["worktree", "new", repo, "shared", "--plan", "shared-work"])
+            .assert()
+            .success();
+        let worktree = root.join("worktrees").join(repo).join("shared");
+        env.git(&worktree, &["commit", "-q", "--allow-empty", "-m", "work"]);
+        env.git(&worktree, &["push", "-q", "-u", "origin", "HEAD"]);
+    }
+    env.git(&root, &["add", "-A"]);
+    env.git(&root, &["commit", "-qm", "plan: shared work"]);
+    let remote = env.path().join("workspace.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.git(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    env.git(&root, &["push", "-q", "-u", "origin", "HEAD"]);
+    let clone = teammate_clone(&env, &remote, "teammate");
+    let brief = env.stdout(&clone, &["brief"]);
+    // One line for the plan, naming both, with one command that recreates them.
+    assert_eq!(
+        brief.matches("wb worktree new --plan").count(),
+        1,
+        "{brief}"
+    );
+    assert!(brief.contains("worktrees/api/shared"), "{brief}");
+    assert!(brief.contains("worktrees/app/shared"), "{brief}");
+}
+
+/// A workspace with `payments` started by `wb repo new`, and a plan whose worktree
+/// `worktrees/payments/api` has a commit of its own.
+fn new_repo_with_work(env: &Env) -> PathBuf {
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    env.stdout(&root, &["plan", "new", "Build payments"]);
+    env.wb(&root)
+        .args([
+            "worktree",
+            "new",
+            "payments",
+            "api",
+            "--plan",
+            "build-payments",
+        ])
+        .assert()
+        .success();
+    let worktree = root.join("worktrees/payments/api");
+    env.git(&worktree, &["commit", "-q", "--allow-empty", "-m", "api"]);
+    root
+}
+
+#[test]
+fn connecting_accepts_task_branches_pushed_by_hand() {
+    let env = Env::new();
+    let root = new_repo_with_work(&env);
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let repo = root.join("repos/payments");
+    env.git(
+        &repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    env.git(&repo, &["push", "-q", "-u", "origin", "HEAD"]);
+    env.git(
+        &root.join("worktrees/payments/api"),
+        &["push", "-q", "-u", "origin", "HEAD"],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+}
+
+#[test]
+fn a_task_branch_pushed_before_the_default_branch_says_what_to_push() {
+    let env = Env::new();
+    let root = new_repo_with_work(&env);
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+    env.git(
+        &root.join("worktrees/payments/api"),
+        &["push", "-q", "-u", "origin", "HEAD"],
+    );
+    // The unlogged commit is still seen.
+    env.wb(&root)
+        .args(["plan", "check"])
+        .assert()
+        .code(1)
+        .stdout(contains("worktrees/payments/api"));
+    env.wb(&root)
+        .args(["worktree", "new", "payments", "other"])
+        .assert()
+        .failure()
+        .stderr(contains("push its default branch first"));
+}
+
+#[test]
+fn repo_add_connects_a_clone_whose_url_a_teammate_recorded() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root)
+        .args(["repo", "new", "payments"])
+        .assert()
+        .success();
+    // A teammate connected it and pushed workbay.toml; this clone has no origin yet.
+    let remote = env.path().join("hosted/payments.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let manifest = read(&root.join("workbay.toml"));
+    let line = manifest
+        .lines()
+        .find(|l| l.starts_with("url = "))
+        .unwrap()
+        .to_owned();
+    fs::write(
+        root.join("workbay.toml"),
+        manifest.replace(&line, &format!("url = \"{}\"", remote.display())),
+    )
+    .unwrap();
+    env.wb(&root)
+        .args([
+            "repo",
+            "add",
+            remote.to_str().unwrap(),
+            "--name",
+            "payments",
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        env.git(
+            &root.join("repos/payments"),
+            &["remote", "get-url", "origin"]
+        )
+        .trim(),
+        remote.display().to_string()
+    );
 }

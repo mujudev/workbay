@@ -444,11 +444,32 @@ pub fn main_clone_edits(workspace: &Workspace, rows: &[Row]) -> Vec<String> {
 pub fn elsewhere(views: &[PlanView<'_>]) -> Vec<String> {
     views
         .iter()
-        .flat_map(|view| {
-            view.drift
+        .filter_map(|view| {
+            let worktrees: Vec<&str> = view
+                .drift
                 .iter()
                 .filter(|drift| drift.is_elsewhere())
-                .map(|drift| drift.describe(view.plan))
+                .filter_map(|drift| match drift {
+                    Drift::MissingWorktree { worktree, .. } => Some(worktree.as_str()),
+                    _ => None,
+                })
+                .collect();
+            // One line per plan: one command recreates all its worktrees.
+            match worktrees.as_slice() {
+                [] => None,
+                [_] => view
+                    .drift
+                    .iter()
+                    .find(|drift| drift.is_elsewhere())
+                    .map(|drift| drift.describe(view.plan)),
+                many => Some(format!(
+                    "notes/plans/{} names {}, which aren't checked out here; `wb worktree new \
+                     --plan {}` recreates them",
+                    view.plan.file_name,
+                    many.join(", "),
+                    plans::command_name(view.plan)
+                )),
+            }
         })
         .collect()
 }
@@ -634,6 +655,10 @@ fn examine(
                 });
                 continue;
             }
+            // The plan is right; `wb doctor` says the repo isn't out yet.
+            if unpublished(workspace, entry) {
+                continue;
+            }
             drift.push(Drift::MissingWorktree {
                 worktree: worktree.to_owned(),
                 recreatable: recreatable(workspace, entry).is_ok(),
@@ -666,6 +691,18 @@ fn merged_on_origin(workspace: &Workspace, entry: &plans::PlanRepo) -> Option<St
     .into_iter()
     .find(|reference| git::ref_exists(&main, reference))?;
     (branch != default && git::is_ancestor(&main, &tip, &target)).then_some(default)
+}
+
+/// Whether a plan's worktree is in a repo started with `wb repo new` on another machine
+/// and not published yet: listed with no URL, and not cloned here.
+fn unpublished(workspace: &Workspace, entry: &plans::PlanRepo) -> bool {
+    entry.repo.as_deref().is_some_and(|repo| {
+        workspace
+            .manifest
+            .repo(repo)
+            .is_some_and(|listed| listed.url.is_empty())
+            && !workspace.repo_dir(repo).join(".git").exists()
+    })
 }
 
 /// A recorded worktree that `wb worktree new --plan` can recreate on this machine.

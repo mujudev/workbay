@@ -77,7 +77,9 @@ fn new(workspace: &Workspace, name: &str, why: Option<&str>) -> Result<()> {
          exist only on this machine"
     ));
     ui::note(format_args!(
-        "create the repo wherever you host code, then connect it: `wb repo add <url> --name {name}`"
+        "create an empty repo for it wherever you host code (no README, license, or \
+         .gitignore; an agent asks the user to), then connect it: `wb repo add <url> --name \
+         {name}`"
     ));
     ui::note(format_args!(
         "commit it: `{}`",
@@ -132,7 +134,7 @@ fn connect(
     // hand, is fine.
     let foreign = git::remote_branches(dest)
         .iter()
-        .any(|branch| !git::is_ancestor(dest, branch, "HEAD"));
+        .any(|branch| git::has_commits_beyond_branches(dest, branch));
     if foreign {
         return Err(undo(anyhow::anyhow!(
             "{} already has commits of its own; create the repo empty on your host (no README \
@@ -141,6 +143,11 @@ fn connect(
         )));
     }
     let default_branch = git::default_branch(dest).map_err(undo)?;
+    // Before the remote has it: remembered, so a task branch pushed first doesn't leave
+    // the default branch unknown.
+    if !git::ref_exists(dest, "refs/remotes/origin/HEAD") {
+        git::set_origin_head(dest, &default_branch).map_err(undo)?;
+    }
     let why = why
         .map(str::trim)
         .filter(|why| !why.is_empty())
@@ -159,10 +166,27 @@ fn connect(
         "connected repos/{name} to {}, and recorded it in workbay.toml",
         git::display_url(url)
     ));
+    if Path::new(url).is_absolute() {
+        ui::warn(format_args!(
+            "workbay.toml records {name}'s URL as a local path, {url}; teammates who clone the \
+             workspace won't have it, so prefer the repo's shared URL"
+        ));
+    }
+    // Publishing it: the default branch first (what pull requests target), then the
+    // branches already worked on.
     ui::note(format_args!(
         "push it the first time: `git -C repos/{name} push -u origin {}`",
         shell::word(&default_branch)
     ));
+    for worktree in git::worktrees(dest).unwrap_or_default().iter().skip(1) {
+        if let Some(branch) = &worktree.branch {
+            ui::note(format_args!(
+                "and its worktree's branch: `git -C {} push -u origin {}`",
+                shell::word(&workspace.relative(&worktree.path)),
+                shell::word(branch)
+            ));
+        }
+    }
     ui::note(format_args!(
         "commit workbay.toml: `{}`",
         plans::commit_command(
@@ -172,6 +196,19 @@ fn connect(
         )
     ));
     Ok(())
+}
+
+/// Whether `wb repo add <url>` connects the clone at `dest` rather than cloning or
+/// updating the reason: a repo `wb repo new` started (no URL recorded, and no origin or
+/// this one), or one whose URL a teammate recorded and this clone has no origin for.
+fn connects(recorded: &Repo, dest: &Path, url: &str) -> bool {
+    let origin = git::remote_url(dest, "origin");
+    dest.join(".git").exists()
+        && if recorded.url.is_empty() {
+            origin.is_none_or(|origin| origin == url)
+        } else {
+            recorded.url == url && origin.is_none()
+        }
 }
 
 /// Clones a repo for `wb repo add`, saying what to check when it fails.
@@ -215,8 +252,9 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     let recorded = workspace.manifest.repo(&name);
     // Written to below (a clone, or a remote): never through a symlink.
     workspace::reject_symlinks(&workspace.root, &Path::new("repos").join(&name))?;
-    // Started with `wb repo new`: connect it to the remote just created for it.
-    if let Some(recorded) = recorded.filter(|r| r.url.is_empty() && dest.join(".git").exists()) {
+    // Started with `wb repo new`: connect it to the remote just created for it, also when
+    // a teammate already recorded that URL and this clone has no origin yet.
+    if let Some(recorded) = recorded.filter(|r| connects(r, &dest, &url)) {
         return connect(workspace, recorded, &url, why, &dest);
     }
     if let Some(recorded) = recorded.filter(|_| dest.exists()) {

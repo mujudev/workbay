@@ -234,13 +234,17 @@ fn note(
     Ok(())
 }
 
-/// A log entry's first line, short enough for a commit message's subject.
+/// A log entry's first line, short enough for a commit message's subject: cut at a word.
 fn summary(message: &str) -> String {
     let line = message.lines().next().unwrap_or_default().trim();
-    match line.char_indices().nth(60) {
-        Some((end, _)) => format!("{}…", &line[..end]),
-        None => line.to_owned(),
-    }
+    let Some((end, _)) = line.char_indices().nth(50) else {
+        return line.to_owned();
+    };
+    let cut = line[..end]
+        .rfind(' ')
+        .filter(|&space| space > 0)
+        .unwrap_or(end);
+    format!("{}…", line[..cut].trim_end_matches([',', ';', ':', ' ']))
 }
 
 /// The keys `wb plan set` takes.

@@ -149,6 +149,15 @@ fn table_name(table: &Table) -> Option<&str> {
 fn fill_table(table: &mut Table, repo: &Repo) {
     table["name"] = toml_edit::value(repo.name.as_str());
     table["url"] = toml_edit::value(repo.url.as_str());
+    // An empty URL reads like a mistake without a word on what it means.
+    if repo.url.is_empty()
+        && let Some(url) = table["url"].as_value_mut()
+    {
+        url.decor_mut().set_suffix(format!(
+            " # no remote yet: `wb repo add <url> --name {}` connects it",
+            repo.name
+        ));
+    }
     if repo.default_branch.is_empty() {
         table.remove("default_branch");
     } else {

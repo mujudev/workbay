@@ -134,16 +134,33 @@ pub fn remove_remote(dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// What branches of a repo are compared against: `origin/<default>`, or the local
-/// default branch while the remote has no branches (no remote yet, or not pushed yet).
-/// A remote with branches but no `<default>` (renamed, say) stays an error for git to
-/// report, not a quiet fallback to a stale local branch.
+/// What branches of a repo are compared against when counting their commits:
+/// `origin/<default>`, or the local default branch while the remote doesn't have it (no
+/// remote yet, not pushed yet, or renamed: then more commits are counted, never fewer).
 pub fn base_ref(dir: &Path, default: &str) -> String {
-    if has_remote_branches(dir) {
-        format!("origin/{default}")
+    let remote = format!("origin/{default}");
+    if ref_exists(dir, &format!("refs/remotes/{remote}")) {
+        remote
     } else {
         default.to_owned()
     }
+}
+
+/// Whether `reference` has commits no local branch has.
+pub fn has_commits_beyond_branches(dir: &Path, reference: &str) -> bool {
+    count(git(dir).args(["rev-list", "--count", reference, "--not", "--branches"]))
+        .is_ok_and(|n| n > 0)
+}
+
+/// Remembers `origin/<default>` as the remote's default branch, before the remote has it
+/// (a repo just connected): so it isn't guessed later from whatever branch is pushed.
+pub fn set_origin_head(dir: &Path, default: &str) -> Result<()> {
+    process::output(git(dir).args([
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        &format!("refs/remotes/origin/{default}"),
+    ]))?;
+    Ok(())
 }
 
 /// The remote branches of `origin` here (as of the last fetch), as full refs.

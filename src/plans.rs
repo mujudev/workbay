@@ -1024,7 +1024,14 @@ pub fn slugify(title: &str) -> String {
     }
     let mut slug = slug.trim_end_matches('-').to_owned();
     if slug.len() > 60 {
-        slug.truncate(60);
+        // At a word: `...-verify`, not `...-verify-mi`. (ASCII only, so any index is a
+        // char boundary.)
+        let cut = if slug.as_bytes()[60] == b'-' {
+            60
+        } else {
+            slug[..60].rfind('-').unwrap_or(60)
+        };
+        slug.truncate(cut);
         slug = slug.trim_end_matches('-').to_owned();
     }
     slug
