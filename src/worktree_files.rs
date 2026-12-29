@@ -96,8 +96,8 @@ pub fn recorded_prefix(workspace: &Workspace) -> Result<Option<String>> {
 }
 
 /// `vars` for worktree files, which are written on each machine: `branch_prefix` is the
-/// prefix of whoever runs wb, with the workspace's (the one in `vars`, which
-/// `wb upgrade --var` may have just changed) as the fallback.
+/// prefix of whoever runs wb, or empty if they have none of their own (the one in `vars`,
+/// which `wb upgrade --var` may have just changed, is the workspace creator's).
 pub fn personal_vars(
     config: &Config,
     mut vars: BTreeMap<String, toml::Value>,

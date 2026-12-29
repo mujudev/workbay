@@ -299,7 +299,12 @@ fn check_out_branch(
     let value = if created { branch.as_str() } else { "" };
     let _ = records::set(workspace, repo, records::CREATED, &path, value);
     match (created, upstream_exists) {
-        (true, _) => ui::note(format_args!("created worktree for {branch}, a new branch")),
+        // A new branch has no upstream yet, so a plain `git push` fails the first time.
+        (true, _) => ui::note(format_args!(
+            "created worktree for {branch}, a new branch; push it the first time with \
+             `git push -u origin {}`",
+            shell::word(&branch)
+        )),
         (false, true) => ui::note(format_args!(
             "created worktree for the existing branch {branch} (tracking origin/{branch})"
         )),
@@ -428,20 +433,20 @@ fn branch_and_slug(
     Ok((format!("{prefix_slash}{topic}"), slugify(topic)))
 }
 
-/// Your prefix for new branches (see `Config::branch_prefix_for`), with the one recorded
-/// in the workspace as the fallback.
+/// Your prefix for new branches (see `Config::branch_prefix_for`).
 fn branch_prefix(workspace: &Workspace, config: &Config) -> Result<String> {
     let prefix =
         config.branch_prefix_for(worktree_files::recorded_prefix(workspace)?.as_deref())?;
     match prefix.source {
         PrefixSource::None => config::warn_no_prefix(),
-        // The fallback: the prefix of whoever created the workspace, maybe not yours.
-        PrefixSource::Workspace => ui::warn(format_args!(
-            "you have no branch prefix of your own, so new branches get the one this workspace \
-             recorded, '{}', which may be someone else's; set yours with \
-             `wb config set branch_prefix <you>`",
+        // The recorded prefix is whoever created the workspace's: borrowing it would put
+        // your branches in their namespace, and an unprefixed branch breaks the convention.
+        PrefixSource::Workspace => bail!(
+            "you have no branch prefix of your own, and this workspace's branches are \
+             prefixed ('{}/' was recorded when it was created, maybe by someone else); set \
+             yours with `wb config set branch_prefix <you>` (or log in to gh), then rerun",
             prefix.value
-        )),
+        ),
         _ => {}
     }
     Ok(prefix.value)

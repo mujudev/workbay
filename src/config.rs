@@ -251,13 +251,14 @@ impl Config {
 
     /// The prefix for new branches, and where it comes from. The prefix is personal:
     /// `WORKBAY_BRANCH_PREFIX`, then your config, then your GitHub login. `recorded`, the
-    /// prefix of whoever created the workspace, is only a fallback.
+    /// prefix of whoever created the workspace, is never used for new branches: with none
+    /// of your own, `PrefixSource::Workspace` says the workspace expects one.
     pub fn branch_prefix_for(&self, recorded: Option<&str>) -> Result<BranchPrefix> {
         let (value, source) = if let Ok(value) = env::var("WORKBAY_BRANCH_PREFIX") {
             (value, PrefixSource::Env)
         } else if let Some(value) = &self.branch_prefix {
             (value.clone(), PrefixSource::Config)
-        } else if let Ok(login) = github::login() {
+        } else if let Some(login) = github_login() {
             (login, PrefixSource::GitHub)
         } else if let Some(value) = recorded.filter(|value| !value.is_empty()) {
             (value.to_owned(), PrefixSource::Workspace)
@@ -275,7 +276,8 @@ pub enum PrefixSource {
     Env,
     Config,
     GitHub,
-    /// Recorded in the workspace when it was created: someone else's, maybe.
+    /// You have none, and the workspace recorded one when it was created (someone
+    /// else's, maybe): `wb worktree new` refuses new branches until you set yours.
     Workspace,
     None,
 }
@@ -294,8 +296,9 @@ impl BranchPrefix {
             PrefixSource::Config => format!("branch prefix '{value}' (from config)"),
             PrefixSource::GitHub => format!("branch prefix '{value}' (your GitHub login)"),
             PrefixSource::Workspace => format!(
-                "new branches here get '{value}/', the prefix recorded when the workspace was \
-                 created (maybe someone else's): set yours with `wb config set branch_prefix <you>`"
+                "no branch prefix of your own, and this workspace's branches are prefixed \
+                 ('{value}/' was recorded when it was created): `wb worktree new` won't create a \
+                 branch until you set yours with `wb config set branch_prefix <you>`"
             ),
             PrefixSource::None => {
                 "no branch prefix: set one with `wb config set branch_prefix <you>`, or log in to gh"
@@ -304,6 +307,35 @@ impl BranchPrefix {
         }
     }
 }
+
+/// Your GitHub login: from gh, or when gh can't answer (offline, or a sandbox without its
+/// credentials), the one it last reported. Without the remembered one, a workspace's own
+/// creator would look like a stranger to it whenever gh is unreachable.
+fn github_login() -> Option<String> {
+    let remembered = dir().ok().map(|dir| dir.join(GITHUB_LOGIN_FILE));
+    match github::login() {
+        Ok(login) => {
+            if let Some(path) = remembered
+                && fs::read_to_string(&path).ok().as_deref().map(str::trim) != Some(login.as_str())
+            {
+                // Best effort: without it, only an offline run loses the prefix.
+                let _ = path
+                    .parent()
+                    .map(fs::create_dir_all)
+                    .transpose()
+                    .and_then(|_| fs::write(&path, format!("{login}\n")));
+            }
+            Some(login)
+        }
+        Err(_) => remembered
+            .and_then(|path| fs::read_to_string(path).ok())
+            .map(|login| login.trim().to_owned())
+            .filter(|login| !login.is_empty()),
+    }
+}
+
+/// In the config directory: the GitHub login gh last reported.
+const GITHUB_LOGIN_FILE: &str = "github-login";
 
 pub fn warn_no_prefix() {
     ui::warn(

@@ -870,21 +870,74 @@ fn the_branch_prefix_is_personal() {
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
         .stdout(contains("branch prefix 'alice' (from config)"));
+}
 
-    // Without one of their own, the workspace's recorded prefix is the fallback, and
-    // doctor says where it came from.
-    env.write_config("");
+#[test]
+fn without_a_prefix_of_your_own_a_prefixed_workspace_refuses_new_branches() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env("WORKBAY_BRANCH_PREFIX", "lead")
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success();
+    // The recorded prefix is the creator's: borrowing it would put your branches in
+    // their namespace, so wb stops and says how to set yours.
     env.wb(&root)
         .args(["worktree", "new", "app", "other"])
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
-        .success()
-        .stderr(contains("lead/other"));
+        .failure()
+        .stderr(contains("wb config set branch_prefix <you>"))
+        .stderr(contains("'lead/'"));
+    assert!(!root.join("worktrees/app/other").exists());
+    let branches = env.git(&root.join("repos/app"), &["branch", "--list", "lead/*"]);
+    assert!(branches.trim().is_empty(), "{branches}");
     env.wb(&root)
         .arg("doctor")
         .env_remove("WORKBAY_BRANCH_PREFIX")
         .assert()
-        .stdout(contains("warn  new branches here get 'lead/'"));
+        .stdout(
+            contains("warn  no branch prefix of your own").and(contains("won't create a branch")),
+        );
+
+    // An existing branch needs no prefix: checking it out still works.
+    env.git(&root.join("repos/app"), &["branch", "shared"]);
+    env.wb(&root)
+        .args(["worktree", "new", "app", "shared"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("prefix").not());
+}
+
+#[test]
+fn the_creator_keeps_their_gh_prefix_when_gh_cant_answer() {
+    let env = Env::new();
+    let gh = env.fake_gh(&[]);
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
+        .assert()
+        .success();
+    // Offline, or in a sandbox without gh's credentials: the login gh last reported is
+    // still yours, so the workspace's recorded prefix (also octo) isn't a stranger's.
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("octo/fix"));
 }
 
 #[test]
@@ -1236,7 +1289,24 @@ fn worktree_messages_say_what_happened() {
         .success()
         .stderr(contains(
             "the existing branch feature/x (tracking origin/feature/x)",
+        ))
+        .stderr(contains("git push -u").not());
+    // Nor does its CLAUDE.local.md say pushing is fine: the branch isn't this task's.
+    let shared = read(&root.join("worktrees/app/feature-x/CLAUDE.local.md"));
+    assert!(!shared.contains("git push"), "{shared}");
+    // A new branch has no upstream, so a plain `git push` fails the first time.
+    env.wb(&root)
+        .args(["worktree", "new", "app", "first-push"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "push it the first time with `git push -u origin tester/first-push`",
         ));
+    let notes = read(&root.join("worktrees/app/first-push/CLAUDE.local.md"));
+    assert!(
+        notes.contains("`git push -u origin tester/first-push`"),
+        "{notes}"
+    );
     // Merged, with the branch still on the remote: say how to delete it there.
     let merged = root.join("worktrees/app/fix-login");
     fs::write(merged.join("m.txt"), "m\n").unwrap();

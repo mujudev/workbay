@@ -55,12 +55,11 @@ visibility = "private"      # private | internal | public
 
 1. the `WORKBAY_BRANCH_PREFIX` environment variable,
 2. `branch_prefix` in your config,
-3. your GitHub login, if `gh` is installed and logged in,
-4. the prefix recorded in the workspace when it was created, if none of the above is set.
+3. your GitHub login, if `gh` is installed and logged in. wb remembers the last login gh reported (in `github-login`, in the config directory), for when gh can't answer: offline, or in a sandbox without its credentials.
 
-The prefix is yours, not the workspace's: in a workspace someone else created, your branches still get your prefix (`wb config set branch_prefix <you>` sets it). Without one, they fall back to the workspace's recorded prefix, and `wb worktree new` and `wb doctor` warn about it. `wb doctor` shows the prefix new branches get, and where it comes from. Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`. Changing it never renames existing branches.
+The prefix is yours, not the workspace's: in a workspace someone else created, your branches still get your prefix (`wb config set branch_prefix <you>` sets it). Without one, in a workspace whose branches are prefixed, `wb worktree new` won't create a branch until you set yours (checking out an existing branch still works), and `wb doctor` warns; the workspace's recorded prefix belongs to whoever created it, so wb never borrows it. `wb doctor` shows the prefix new branches get, and where it comes from. Set `branch_prefix = ""` for no prefix. A prefix can use letters, digits, `-`, `_`, `.`, and `/`. Changing it never renames existing branches.
 
-Workspace files shared through git (`AGENTS.md`, `.claude/settings.json`) don't contain anyone's prefix. The files `wb worktree new` writes into a worktree are per machine, so the Claude Code layer's `.claude/settings.local.json` there pre-approves pushing your own `<prefix>/*` branches (if you have a prefix of your own: the recorded fallback is someone else's) and the branch `wb worktree new` created for the worktree, but not a shared branch or someone's pull request it checked out as is. A session started at the workspace root reads only the shared settings, so it asks before each push.
+Workspace files shared through git (`AGENTS.md`, `.claude/settings.json`) don't contain anyone's prefix. The files `wb worktree new` writes into a worktree are per machine, so the Claude Code layer's `.claude/settings.local.json` there pre-approves pushing your own `<prefix>/*` branches (if you have a prefix of your own) and the branch `wb worktree new` created for the worktree, but not a shared branch or someone's pull request it checked out as is. A session started at the workspace root reads only the shared settings, so it asks before each push.
 
 Existing branches never get a prefix: `wb worktree new api feature/search` checks out `feature/search` if it exists locally or on `origin`.
 

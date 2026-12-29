@@ -858,7 +858,7 @@ mod tests {
         assert!(agents.contains("never `git worktree add`"), "{agents}");
         assert!(agents.contains("/catchup"));
         assert!(!agents.contains("me/"), "{agents}");
-        assert!(agents.contains("`wb doctor` shows yours"), "{agents}");
+        assert!(agents.contains("`wb doctor` shows it"), "{agents}");
 
         // The session procedures are in AGENTS.md; Claude's commands only point to them.
         for section in ["### Starting", "### Catching up", "### Wrapping up"] {

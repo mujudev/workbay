@@ -235,7 +235,7 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
         );
     }
     procedures(report, root);
-    // The prefix new branches get here: yours, or the one the workspace recorded.
+    // The workspace's branches are prefixed and you have no prefix: new branches are refused.
     if let Some(config) = config
         && let Ok(recorded) = worktree_files::recorded_prefix(&workspace)
         && let Ok(prefix) = config.branch_prefix_for(recorded.as_deref())

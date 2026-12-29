@@ -71,7 +71,7 @@ repos:
     pr:
 ```
 
-The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, writes the template's [worktree files](templates.md#worktree-files) (with the Claude Code layer, a `CLAUDE.local.md` that points an agent started there back to the workspace, and the workspace's permissions and hooks), then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual.
+The worktree is a separate checkout at `worktrees/billing-api/fix-rounding/`, on a new branch `you/fix-rounding` that starts from the latest default branch. `wb worktree new` copies gitignored files like `.env` from the main clone, writes the template's [worktree files](templates.md#worktree-files) (with the Claude Code layer, a `CLAUDE.local.md` that points an agent started there back to the workspace, and the workspace's permissions and hooks), then prints the command that installs dependencies (`--install` runs it). Work, commit, push, and open a pull request there as usual. The new branch has no upstream yet, so push it the first time with `git push -u origin you/fix-rounding` (`wb worktree new` prints that).
 
 As the work goes, log it:
 
@@ -239,7 +239,7 @@ wb brief                                # what's going on, and what's waiting on
 wb worktree new --plan fix-rounding     # recreate a plan's worktrees, on their branches
 ```
 
-Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. With a prefix of your own (`wb config set branch_prefix <you>`, or your gh login), your new branches get it, whoever created the workspace; without one, they fall back to the prefix the workspace recorded, and `wb` warns.
+Later, `wb sync` also brings in your teammates' workspace commits (plans, notes, `workbay.toml`) when that's a fast-forward, before syncing the repos, so a repo someone added gets cloned too. If your commits and theirs have diverged, it changes nothing and says to `git pull --rebase`; so does `wb backup` when the remote rejects your push. Your new branches get your own prefix (`wb config set branch_prefix <you>`, or your gh login), whoever created the workspace. Without one, `wb worktree new` won't create a branch in a workspace whose branches are prefixed, and says how to set yours.
 
 Only open workspaces from people you trust. A workspace's `workbay.toml` decides what `wb sync` clones, and its `.claude/settings.json` and `AGENTS.md` decide what agents are allowed to do there. workbay refuses names, URLs, variables, and symlinks that would make it act outside the workspace, but it can't vet what a workspace asks agents to do.
 
@@ -263,5 +263,6 @@ Start with `wb doctor`. Errors from `wb` say what failed and what to try. Some c
 | `not inside a workspace` | `cd` into a workspace, or pass `-C <dir>`. |
 | `no clone at repos/<repo>` | Run `wb sync`, or `wb repo add <url>`. |
 | `couldn't get your GitHub login from gh` | Log in with `gh auth login`, or set `branch_prefix` in your config. |
+| `you have no branch prefix of your own` | Run `wb config set branch_prefix <you>` (or log in to gh), then rerun. |
 | `... has N uncommitted change(s)` from `wb worktree rm` | Commit or stash the changes, or pass `--force` to discard them. |
 | `... is a symlink` | workbay doesn't follow symlinks inside `.workbay/`. Restore it from git. |

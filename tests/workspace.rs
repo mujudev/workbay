@@ -691,36 +691,6 @@ fn config_set_changes_one_setting() {
 }
 
 #[test]
-fn a_borrowed_branch_prefix_is_a_warning() {
-    let env = Env::new();
-    env.wb(&env.path())
-        .args(["init", "demo"])
-        .env("WORKBAY_BRANCH_PREFIX", "sam")
-        .assert()
-        .success();
-    let root = env.path().join("demo");
-    env.wb(&root)
-        .args(["repo", "add", env.upstream("app").to_str().unwrap()])
-        .assert()
-        .success();
-    env.wb(&root)
-        .args(["worktree", "new", "app", "task"])
-        .env_remove("WORKBAY_BRANCH_PREFIX")
-        .assert()
-        .success()
-        .stderr(
-            contains("warning")
-                .and(contains("'sam'"))
-                .and(contains("wb config set branch_prefix")),
-        );
-    env.wb(&root)
-        .arg("doctor")
-        .env_remove("WORKBAY_BRANCH_PREFIX")
-        .assert()
-        .stdout(contains("warn  new branches here get 'sam/'"));
-}
-
-#[test]
 fn config_set_template_checks_the_template() {
     let env = Env::new();
     env.wb(&env.path())
