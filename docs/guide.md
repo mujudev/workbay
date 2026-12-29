@@ -234,6 +234,7 @@ On another machine, or to join a teammate's workspace, clone the workspace repo 
 
 ```sh
 git clone git@github.com:you/billing-fix.git && cd billing-fix
+wb config set branch_prefix <you>       # your branch prefix, unless gh is logged in
 wb sync                                 # clones every repo in workbay.toml
 wb brief                                # what's going on, and what's waiting on you
 wb worktree new --plan fix-rounding     # recreate a plan's worktrees, on their branches

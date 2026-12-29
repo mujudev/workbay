@@ -1091,9 +1091,11 @@ fn doctor_flags_untouched_scaffolds_and_accepted_documents_nobody_owns() {
 fn doctor_flags_the_template_scope_line() {
     let env = Env::new();
     let root = env.workspace("demo");
-    env.wb(&root).arg("doctor").assert().stdout(contains(
-        "AGENTS.md: the Scope line is still the template's",
-    ));
+    // AGENTS.md is the user's to approve, so agents are told to propose the line.
+    env.wb(&root).arg("doctor").assert().stdout(
+        contains("AGENTS.md: the Scope line is still the template's")
+            .and(contains("agents propose it to the user")),
+    );
     let agents = read(&root.join("AGENTS.md")).replace(
         "One line describing what belongs in this workspace and what doesn't.",
         "The billing services and their docs; not the web app.",

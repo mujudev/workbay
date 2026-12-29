@@ -525,7 +525,9 @@ fn plan_note_says_how_to_commit_the_plan() {
         .success()
         .stderr(contains(format!(
             "git -C \"$(wb root)\" add -- notes/plans/{name}"
-        )));
+        )))
+        // The note says what changed: no placeholder to paste by mistake.
+        .stderr(contains("-m 'plan: fix-login: Found the bug'"));
 }
 
 #[test]

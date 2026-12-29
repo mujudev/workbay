@@ -896,6 +896,13 @@ fn without_a_prefix_of_your_own_a_prefixed_workspace_refuses_new_branches() {
         .stderr(contains("wb config set branch_prefix <you>"))
         .stderr(contains("'lead/'"));
     assert!(!root.join("worktrees/app/other").exists());
+    // `wb plan new` says so before suggesting that command.
+    env.wb(&root)
+        .args(["plan", "new", "Other"])
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .assert()
+        .success()
+        .stderr(contains("next: set your branch prefix"));
     let branches = env.git(&root.join("repos/app"), &["branch", "--list", "lead/*"]);
     assert!(branches.trim().is_empty(), "{branches}");
     env.wb(&root)
@@ -1130,7 +1137,7 @@ fn the_first_sync_of_a_cloned_workspace_says_what_it_pre_approves() {
     // A workspace can be anyone's repo: before an agent starts in it, say what it carries.
     env.wb(&clone).arg("sync").assert().success().stderr(
         contains(format!("this workspace came from {}", remote.display()))
-            .and(contains("commands"))
+            .and(contains("commands (its permissions.allow)"))
             .and(contains(".claude/settings.json"))
             .and(contains("AGENTS.md")),
     );
@@ -1170,6 +1177,28 @@ fn the_first_sync_names_settings_that_skip_prompts_or_cant_be_read() {
         .assert()
         .success()
         .stderr(contains("permission mode bypassPermissions"));
+
+    // Settings that start MCP servers run commands too, without a prompt.
+    fs::write(&settings, "{\"enableAllProjectMcpServers\":true}\n").unwrap();
+    fs::write(root.join(".mcp.json"), "{\"mcpServers\":{}}\n").unwrap();
+    env.git(&root, &["add", ".mcp.json"]);
+    env.git(&root, &["commit", "-qam", "workspace: mcp"]);
+    env.git(&root, &["push", "-q"]);
+    let clone = env.path().join("joined-mcp");
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    env.wb(&clone)
+        .arg("sync")
+        .assert()
+        .success()
+        .stderr(contains("starts MCP servers").and(contains("its .mcp.json defines MCP servers")));
 
     fs::write(&settings, "not json\n").unwrap();
     env.git(&root, &["commit", "-qam", "workspace: broken settings"]);

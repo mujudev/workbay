@@ -9,9 +9,10 @@ use serde::Serialize;
 
 use crate::cli::NewArgs;
 use crate::commands::plan;
+use crate::config::{Config, PrefixSource};
 use crate::doc_types::{self, DocType};
 use crate::workspace::Workspace;
-use crate::{json, plans, state, ui, workspace};
+use crate::{json, plans, state, ui, workspace, worktree_files};
 
 pub fn run(args: &NewArgs) -> Result<()> {
     let workspace = Workspace::discover()?;
@@ -119,9 +120,21 @@ fn suggest_worktree(workspace: &Workspace, file_name: &str) {
         [only] => only.clone(),
         _ => "<repo>".to_owned(),
     };
+    // That command would refuse a new branch without a prefix of your own: say so now.
+    let needs_prefix = Config::load().is_ok_and(|config| {
+        worktree_files::recorded_prefix(workspace)
+            .ok()
+            .and_then(|recorded| config.branch_prefix_for(recorded.as_deref()).ok())
+            .is_some_and(|prefix| prefix.source == PrefixSource::Workspace)
+    });
+    let first = if needs_prefix {
+        "set your branch prefix (`wb config set branch_prefix <you>`), then "
+    } else {
+        ""
+    };
     ui::note(format_args!(
-        "next: start it in a worktree with `wb worktree new {repo} <topic> --plan {slug}`, and \
-         claim it if you're driving it: `wb plan set {slug} owner=<your name>`"
+        "next: {first}start it in a worktree with `wb worktree new {repo} <topic> --plan \
+         {slug}`, and claim it if you're driving it: `wb plan set {slug} owner=<your name>`"
     ));
 }
 

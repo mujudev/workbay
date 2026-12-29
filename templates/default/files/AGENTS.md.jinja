@@ -13,11 +13,11 @@ README.md is the human-facing summary (goals, status, repos, links). This file i
 
 A session started inside a worktree (`worktrees/<repo>/<slug>/`) works on one task, for the plan that claims the worktree. Besides this section, it needs Tools, How we work, Working in repos, Testing, Documents, Git safety, and Committing workspace changes; Session procedures, Layout, Plans, and Evolving the workspace are for sessions at the workspace root. Paths in this file are relative to the workspace root (`wb root` prints it).
 
-1. **Start.** `wb brief`{% if "claude" in layers %} (printed when the session starts){% endif %} shows the plan, its open steps, and whether you're its main session. Read the plan in full (`wb plan show`).
+1. **Start.** `wb brief`{% if "claude" in layers %} (printed when the session starts){% endif %} shows the plan, its open steps, and whether you're its main session. Read the plan's file in full: `wb plan show` only summarizes it.
 2. **Work** test-first where practical, following the repo's own AGENTS.md or CLAUDE.md and its conventions. Commits here belong to the repo, never mixed with workspace files. A choice someone might later question gets a decision file (`wb new decision "<title>"`).
 3. **Log each commit:** `wb plan note "<what it did; what's next>"` (the plan name can be left out here), then commit the plan edit to the workspace with the command it prints.
 4. **Plan fields** (`wb plan set`, `wb plan step`) are the main session's to change; any other session reports back instead.
-5. **Push** the task's own branch when it's ready: `git push -u origin <branch>` the first time. Ask before pushing anything else.
+5. **Push** the task's own branch once its tests pass (if they couldn't run, say so and ask first): `git push -u origin <branch>` the first time. Ask before pushing anything else.
 6. **Before stopping,** run `wb plan check` and fix what it reports for this worktree.
 
 ## Tools
@@ -79,7 +79,7 @@ At the end of a session, so the next session or another agent can pick up the wo
 2. **Documents.** Durable findings go in `notes/` (a research note when they have sources). Each choice someone might later question gets its own decision file: `wb new decision "<title>"`, filled in, with `status: accepted` once it's made and the plan in `plan:`. If it replaces an earlier decision, mark that one superseded (see Documents). Update any runbook or spec whose facts the session changed.
 3. **README.** Update Status if the project's state changed, and Repos or Links if they changed.
 4. **Tasks.** If Tools lists a task tracker, bring each related task in line with its plan's `status` (and its description, if the scope changed). For a plan with no task, ask the user whether to create one, and put its link in the plan's `task:` field.
-5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work. Pushing a task's own branch is fine{% if "claude" in layers %} (worktree sessions have it pre-approved){% endif %}: `git push -u origin <branch>` the first time, since a new branch has no upstream; ask before pushing anything else. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
+5. **Worktrees.** Run `wb status` and report any worktree this session used that has uncommitted or unpushed work. Pushing a task's own branch is fine once its tests pass{% if "claude" in layers %} (worktree sessions have it pre-approved){% endif %}: `git push -u origin <branch>` the first time, since a new branch has no upstream. If the tests couldn't run, say so and ask; ask before pushing anything else. Run `wb clean --dry-run` and ask before removing the finished worktrees it lists (all with `wb clean`, or some with `wb worktree rm`; never `--force` without the user's yes).
 6. **Commit** the workspace files this session changed, as Committing workspace changes describes. Don't commit AGENTS.md or agent configuration changes the user hasn't approved.
 7. **Check.** Run `wb plan check` and fix what it reports for the plans and worktrees this session touched (unlogged commits, uncommitted plan edits, worktrees no plan claims), and `wb doctor` for documents this session wrote (missing fields, broken links). Commit the fixes.
 8. **Back up.** `wb backup` pushes the workspace, so ask the user before running it{% if "claude" in layers %} (in Claude Code, its permission prompt does){% endif %}. If the workspace has no remote, mention once that `wb backup` would create a private one.
@@ -105,6 +105,7 @@ Finish with a short summary: what was updated, the commits made, the tasks chang
 
 - Understand before changing: read the relevant code, its tests, and recent history first.
 - Every task gets a plan (see Plans below), because the plan is the record. For a small one, keep it short: a title, a one-line Goal, the steps you took.
+- **A task, start to finish:** `wb plan new "<title>"`, fill it in, and commit it; `wb worktree new <repo> <topic> --plan <plan>`; work there, logging each commit with `wb plan note`; then Wrapping up.
 - Make small, focused changes that follow each repo's existing conventions. Each repo's own AGENTS.md or CLAUDE.md overrides this file for work inside that repo.
 - Run the repo's tests, linters, and type checks after changes. Report failures honestly, with the output.
 - Put reusable helpers in `scripts/`.
@@ -115,7 +116,7 @@ Several agents may be working in this workspace at once. Worktrees keep them apa
 
 - **Check first.** Run `wb status` before starting repo work, and leave alone a worktree another plan owns (the PLAN column).
 - **Clones and worktrees go through `wb`:** never `git worktree add`, `git worktree remove`, `git clone` into `repos/`, or `gh pr checkout` yourself. `wb` also records who owns what, copies `.env` files, and keeps everything where `wb status` sees it.
-- **One task, one worktree:** `wb worktree new <repo> <topic> --plan <plan>`, which records it in the plan's `repos:` (add it by hand otherwise). New branches get your prefix (`<prefix>/<topic>`; `wb doctor` shows it, and without one in a prefixed workspace `wb worktree new` refuses and says how to set it); an existing branch is checked out as is; `--pr <number>` checks out a pull request, forks too. It copies gitignored `.env` files from the main clone and prints the install command (`--install` runs it).
+- **One task, one worktree:** `wb worktree new <repo> <topic> --plan <plan>`, which records it in the plan's `repos:` (add it by hand otherwise). New branches get your prefix (`<prefix>/<topic>`; `wb doctor` shows it; without one, a workspace whose branches are prefixed refuses new branches: ask the user for theirs rather than picking one); an existing branch is checked out as is; `--pr <number>` checks out a pull request, forks too. It copies gitignored `.env` files from the main clone and prints the install command (`--install` runs it).
 - **Never commit, switch branches, or edit tracked files in `repos/<repo>`.** It stays clean on the default branch so `wb sync` can keep it current; `wb plan check` flags edits there. Untracked files like `.env` belong there.
 - **Start sessions at the workspace root** when you can. A session started in a worktree finds its way back through files `wb worktree new` adds{% if "claude" in layers %} (`CLAUDE.local.md` and a session-start hook){% endif %}; they're hidden from git, so never commit them.
 - **One set of local services per repo.** Only one worktree of a repo runs dev servers, databases, or Docker Compose at a time: they share ports and names.

@@ -219,7 +219,11 @@ impl Drift {
             Self::UnsavedEdits => format!(
                 "{file} has changes not committed to the workspace; commit it so other \
                  sessions see them: `{}`",
-                plans::commit_command(&file, "plan", &format!("{name}: <what changed>"))
+                plans::commit_command(
+                    &file,
+                    "plan",
+                    &format!("{}: progress", plans::short_name(plan))
+                )
             ),
         }
     }

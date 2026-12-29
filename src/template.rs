@@ -928,6 +928,11 @@ mod tests {
         assert!(agents.contains("/catchup"));
         assert!(!agents.contains("me/"), "{agents}");
         assert!(agents.contains("`wb doctor` shows it"), "{agents}");
+        // An agent doesn't pick the user's identity, or push work nobody verified.
+        assert!(agents.contains("ask the user for theirs"), "{agents}");
+        assert!(agents.contains("if they couldn't run"), "{agents}");
+        assert!(agents.contains("**A task, start to finish:**"), "{agents}");
+        assert!(agents.contains("Read the plan's file in full"), "{agents}");
 
         // The session procedures are in AGENTS.md; Claude's commands only point to them.
         for section in ["### Starting", "### Catching up", "### Wrapping up"] {

@@ -25,7 +25,8 @@ pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>
     if let Some(url) = git::remote_url(root, "origin") {
         if name.is_some() {
             bail!(
-                "the workspace already has a remote ({url}); --name only applies when creating one"
+                "the workspace already has a remote ({}); --name only applies when creating one",
+                git::display_url(&url)
             );
         }
         ui::note(format_args!("pushing to {}", git::display_url(&url)));

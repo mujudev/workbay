@@ -343,7 +343,7 @@ fn scope(report: &mut Report, root: &Path) {
         report.check(
             Check::Warn,
             "AGENTS.md: the Scope line is still the template's; say in one line what belongs in \
-             this workspace and what doesn't",
+             this workspace and what doesn't (agents propose it to the user)",
         );
     }
 }

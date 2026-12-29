@@ -141,6 +141,27 @@ fn commands_outside_a_workspace_say_how_to_start() {
 }
 
 #[test]
+fn backup_never_prints_a_token_from_the_remote_url() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://x-access-token:secret@example.com/ws.git",
+        ],
+    );
+    // Refused before any network use: --name only applies when creating a remote.
+    env.wb(&root)
+        .args(["backup", "--name", "other"])
+        .assert()
+        .failure()
+        .stderr(contains("https://example.com/ws.git").and(contains("secret").not()));
+}
+
+#[test]
 fn backup_prints_a_local_remote_path_without_dot_dots() {
     let env = Env::new();
     let root = env.workspace("demo");

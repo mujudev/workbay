@@ -44,7 +44,8 @@ fn brief_in_a_worktree_focuses_on_the_plan_that_owns_it() {
         "1. [ ] First step",
         "(claude): Found the bug",
         "(claude): Wrote a failing test",
-        &format!("wb plan note {stem} \"<what it did; what's next>\""),
+        // Inside the worktree its plan claims, the plan name can be left out.
+        "log it: wb plan note \"<what it did; what's next>\"",
         "tester/fix-login",
         "1 other open plan",
     ] {
@@ -54,7 +55,7 @@ fn brief_in_a_worktree_focuses_on_the_plan_that_owns_it() {
 
     // The command it suggests works from there.
     env.wb(&inside)
-        .args(["plan", "note", stem, "Logged from the worktree"])
+        .args(["plan", "note", "Logged from the worktree"])
         .assert()
         .success();
 }
@@ -107,7 +108,7 @@ fn brief_never_suggests_a_command_built_from_an_unsafe_plan_name() {
     assert!(brief.contains("Fix login"), "{brief}");
     assert!(!brief.contains("wb plan note 2026-01-01-x;"), "{brief}");
     assert!(
-        brief.contains("wb plan note <plan> \"<what it did; what's next>\""),
+        brief.contains("wb plan note \"<what it did; what's next>\""),
         "{brief}"
     );
 }

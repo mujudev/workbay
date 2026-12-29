@@ -230,10 +230,19 @@ fn note(
         plans::commit_command(
             &relative,
             "plan",
-            &format!("{}: <what changed>", plans::command_name(&plan))
+            &format!("{}: {}", plans::short_name(&plan), summary(message))
         )
     ));
     Ok(())
+}
+
+/// A log entry's first line, short enough for a commit message's subject.
+fn summary(message: &str) -> String {
+    let line = message.lines().next().unwrap_or_default().trim();
+    match line.char_indices().nth(60) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line.to_owned(),
+    }
 }
 
 /// The keys `wb plan set` takes.
@@ -408,7 +417,7 @@ fn done(
         plans::commit_command(
             &relative,
             "plan",
-            &format!("{} {status}", plans::command_name(&plan))
+            &format!("{} {status}", plans::short_name(&plan))
         )
     ));
     if !plan.open_steps.is_empty() {

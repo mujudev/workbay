@@ -181,7 +181,10 @@ fn plan_check_exits_nonzero_on_drift() {
         .args(["plan", "check"])
         .assert()
         .code(1)
-        .stdout(contains("changes not committed to the workspace"));
+        .stdout(
+            contains("changes not committed to the workspace")
+                .and(contains("-m 'plan: unlogged: progress'")),
+        );
     save_plans(&env, &root);
     env.wb(&root).args(["plan", "check"]).assert().success();
 }

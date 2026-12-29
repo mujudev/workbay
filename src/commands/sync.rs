@@ -193,7 +193,7 @@ fn trust_note(root: &Path) {
     let Some(url) = git::remote_url(root, "origin") else {
         return;
     };
-    let carries = match claude_settings(root) {
+    let mut carries = match claude_settings(root) {
         Settings::None => "its AGENTS.md tells agents how to work".to_owned(),
         Settings::Unreadable => "couldn't read its .claude/settings.json (a symlink, or not \
                                  JSON), which Claude Code may still load; its AGENTS.md tells \
@@ -201,7 +201,7 @@ fn trust_note(root: &Path) {
             .to_owned(),
         Settings::Read(settings) => {
             let mut parts = vec![format!(
-                "pre-approves {}",
+                "pre-approves {} (its permissions.allow)",
                 ui::count(
                     settings["permissions"]["allow"]
                         .as_array()
@@ -216,8 +216,11 @@ fn trust_note(root: &Path) {
             {
                 parts.push(format!("sets permission mode {mode}"));
             }
-            if RUNS_COMMANDS.iter().any(|key| !settings[*key].is_null()) {
+            if RUNS_COMMANDS.iter().any(|key| is_set(&settings[*key])) {
                 parts.push("runs commands of its own (hooks, helpers)".to_owned());
+            }
+            if STARTS_SERVERS.iter().any(|key| is_set(&settings[*key])) {
+                parts.push("starts MCP servers from .mcp.json".to_owned());
             }
             format!(
                 "its .claude/settings.json {} for Claude Code, and its AGENTS.md tells agents how \
@@ -226,6 +229,10 @@ fn trust_note(root: &Path) {
             )
         }
     };
+    // Claude Code asks before starting a project's MCP servers, unless settings say not to.
+    if fs::symlink_metadata(root.join(".mcp.json")).is_ok() {
+        carries.push_str("; its .mcp.json defines MCP servers");
+    }
     ui::note(format_args!(
         "this workspace came from {}: {carries}; if it isn't yours, read them in full before \
          starting an agent here",
@@ -234,7 +241,28 @@ fn trust_note(root: &Path) {
 }
 
 /// Claude Code settings keys whose values are commands it runs.
-const RUNS_COMMANDS: [&str; 4] = ["hooks", "statusLine", "apiKeyHelper", "otelHeadersHelper"];
+const RUNS_COMMANDS: [&str; 6] = [
+    "hooks",
+    "statusLine",
+    "apiKeyHelper",
+    "otelHeadersHelper",
+    "awsAuthRefresh",
+    "awsCredentialExport",
+];
+
+/// Claude Code settings keys that start a project's MCP servers without asking.
+const STARTS_SERVERS: [&str; 2] = ["enableAllProjectMcpServers", "enabledMcpjsonServers"];
+
+/// Whether a setting does something: present, and not false, empty, or null.
+fn is_set(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null | serde_json::Value::Bool(false) => false,
+        serde_json::Value::Array(items) => !items.is_empty(),
+        serde_json::Value::Object(map) => !map.is_empty(),
+        serde_json::Value::String(text) => !text.is_empty(),
+        _ => true,
+    }
+}
 
 enum Settings {
     None,

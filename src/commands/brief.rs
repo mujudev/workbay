@@ -337,12 +337,9 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
             push_entry(out, "  - ", entry);
         }
     }
-    // The name is untrusted, and this line is a command agents run.
-    let _ = writeln!(
-        out,
-        "\nAfter each commit here, log it: wb plan note {} \"<what it did; what's next>\"",
-        plans::command_name(plan)
-    );
+    // Only the worktree brief shows a plan this way, and inside the worktree its plan
+    // claims, `wb plan note` needs no plan name.
+    out.push_str("\nAfter each commit here, log it: wb plan note \"<what it did; what's next>\"\n");
 }
 
 /// One progress log entry: its date, author, and text, continuation lines indented.

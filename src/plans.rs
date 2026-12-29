@@ -344,6 +344,11 @@ pub fn is_plain_name(name: &str) -> bool {
 
 /// The plan's name for commands like `wb plan note <name>`: its file stem when that's
 /// plain, else a `<plan>` placeholder.
+/// The plan's name without its date, for commit messages: `fix-login`.
+pub fn short_name(plan: &Plan) -> &str {
+    slug_after_date(command_name(plan))
+}
+
 pub fn command_name(plan: &Plan) -> &str {
     let stem = plan.file_name.trim_end_matches(".md");
     if is_plain_name(stem) { stem } else { "<plan>" }
