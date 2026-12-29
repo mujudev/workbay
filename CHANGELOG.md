@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2](https://github.com/mujudev/workbay/compare/v0.3.1...v0.3.2)
+
+Released on 2026-12-29.
+
+### Added
+
+- re-trial polish: merged plans flagged offline, friendlier names, more checks
+- clearer CLI messages: did-you-mean, PR column notes, next steps, plurals
+- smarter upgrades: unedited files update, upgrade.diff takes git apply
+- agent guidance: commit hints, the main session, and a lighter AGENTS.md
+- join a teammate's workspace: recreate plan worktrees, sync the workspace
+- drift covers main clone edits, and status shows unpushed commits
+- wb plan set and wb plan step, so plans don't need hand edits
+- plan commands know the worktree's plan, and starting a task is guided
+
+### Fixed
+
+- re-trial polish: borrowed prefixes warn, wb config set, clearer guidance
+- the branch prefix is personal, not the workspace creator's
+- destructive wb commands always ask, and wb cd stays in the workspace
+
 ## [0.3.1](https://github.com/mujudev/workbay/compare/v0.3.0...v0.3.1)
 
 Released on 2026-12-23.
