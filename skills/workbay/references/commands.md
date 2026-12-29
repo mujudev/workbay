@@ -290,15 +290,16 @@ are copied from the main clone, the template's worktree files (like CLAUDE.local
 agents back to the workspace) are written and hidden from git, and the install command for the
 repo's lockfile is suggested or run.
 
-Usage: wb worktree new [OPTIONS] [REPO] [BRANCH]
+Usage: wb worktree new [OPTIONS] [REPO] [TOPIC]
 
 Arguments:
   [REPO]
           Repo name (a directory under repos/). Leave it out, with --plan, to recreate the plan's
           recorded worktrees (on a fresh clone of the workspace, say)
 
-  [BRANCH]
-          Branch: an existing one is checked out as is; a new one gets your branch prefix
+  [TOPIC]
+          The topic of a new branch, which gets your prefix (<prefix>/<topic>), or an existing
+          branch, checked out as is
 
 Options:
       --pr <NUMBER>

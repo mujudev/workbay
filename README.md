@@ -104,7 +104,7 @@ Plans tie it together. A plan's frontmatter names the worktrees it uses, so `wb 
 | `wb sync [repo...]` | Clone missing repos; fetch the rest and fast-forward clean main clones. In parallel. |
 | `wb repo add <url>` | Clone into `repos/` and record it in `workbay.toml`. `--name`, `--why` (again for a recorded repo, to update its reason). |
 | `wb repo ls`, `wb repo rm <name>` | List repos; remove one (refuses if work would be lost). |
-| `wb worktree new <repo> <branch>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
+| `wb worktree new <repo> <topic>` | Create a worktree. New branches get your prefix; existing ones are checked out as is. `--plan <plan>` records it in a plan; `--pr <n>`, `--base <ref>`, `--install`. |
 | `wb worktree ls`, `wb worktree rm <repo> <worktree>` | List worktrees (`--json`); remove one (refuses with uncommitted or unpushed work unless `--force`). |
 | `wb new <type> "<title>"` | Create a document from its type's scaffold, like a plan; `--list` shows the workspace's types. Templates define the types. |
 | `wb plan new "<title>"`, `wb plan ls` | Create a plan from `notes/plans/TEMPLATE.md` (the same as `wb new plan`); list open plans (`--all`, `--json`). |

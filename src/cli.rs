@@ -450,7 +450,9 @@ pub struct WorktreeNewArgs {
     #[arg(required_unless_present = "plan")]
     pub repo: Option<String>,
 
-    /// Branch: an existing one is checked out as is; a new one gets your branch prefix.
+    /// The topic of a new branch, which gets your prefix (<prefix>/<topic>), or an existing
+    /// branch, checked out as is.
+    #[arg(value_name = "TOPIC")]
     pub branch: Option<String>,
 
     /// Check out this pull request instead (works for forks; needs gh).

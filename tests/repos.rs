@@ -941,6 +941,23 @@ fn the_creator_keeps_their_gh_prefix_when_gh_cant_answer() {
 }
 
 #[test]
+fn a_relative_config_path_keeps_the_remembered_login_out_of_the_workspace() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    let gh = env.fake_gh(&[]);
+    // A relative WORKBAY_CONFIG has no directory to remember the login in: the current
+    // one may be someone else's workspace.
+    env.wb(&root)
+        .arg("doctor")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .env("WORKBAY_CONFIG", "config.toml")
+        .env("WORKBAY_GH", &gh)
+        .assert()
+        .stdout(contains("branch prefix 'octo'"));
+    assert!(!root.join("github-login").exists());
+}
+
+#[test]
 fn personal_prefixes_cost_one_gh_call_and_cover_existing_branches() {
     let env = Env::new();
     env.wb(&env.path())

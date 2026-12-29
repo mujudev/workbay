@@ -312,7 +312,12 @@ impl BranchPrefix {
 /// credentials), the one it last reported. Without the remembered one, a workspace's own
 /// creator would look like a stranger to it whenever gh is unreachable.
 fn github_login() -> Option<String> {
-    let remembered = dir().ok().map(|dir| dir.join(GITHUB_LOGIN_FILE));
+    // Only in an absolute directory: a relative WORKBAY_CONFIG would put the file in the
+    // current directory, maybe someone else's workspace, whose copy would then be trusted.
+    let remembered = dir()
+        .ok()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(GITHUB_LOGIN_FILE));
     match github::login() {
         Ok(login) => {
             if let Some(path) = remembered

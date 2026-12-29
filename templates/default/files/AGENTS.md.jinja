@@ -1,6 +1,6 @@
 # {{ name }}: agent operating manual
 
-This file is the entrypoint for every agent working in this workspace. Read it in full before doing anything else.
+This file is the entrypoint for every agent working in this workspace. Read it in full before doing anything else. A session started inside a worktree can read In a worktree first: it names the sections that apply there.
 
 ## About this workspace
 
@@ -8,6 +8,17 @@ This file is the entrypoint for every agent working in this workspace. Read it i
 - **Scope:** One line describing what belongs in this workspace and what doesn't.
 
 README.md is the human-facing summary (goals, status, repos, links). This file is how we work.
+
+## In a worktree
+
+A session started inside a worktree (`worktrees/<repo>/<slug>/`) works on one task, for the plan that claims the worktree. Besides this section, it needs Tools, How we work, Working in repos, Testing, Documents, Git safety, and Committing workspace changes; Session procedures, Layout, Plans, and Evolving the workspace are for sessions at the workspace root. Paths in this file are relative to the workspace root (`wb root` prints it).
+
+1. **Start.** `wb brief`{% if "claude" in layers %} (printed when the session starts){% endif %} shows the plan, its open steps, and whether you're its main session. Read the plan in full (`wb plan show`).
+2. **Work** test-first where practical, following the repo's own AGENTS.md or CLAUDE.md and its conventions. Commits here belong to the repo, never mixed with workspace files. A choice someone might later question gets a decision file (`wb new decision "<title>"`).
+3. **Log each commit:** `wb plan note "<what it did; what's next>"` (the plan name can be left out here), then commit the plan edit to the workspace with the command it prints.
+4. **Plan fields** (`wb plan set`, `wb plan step`) are the main session's to change; any other session reports back instead.
+5. **Push** the task's own branch when it's ready: `git push -u origin <branch>` the first time. Ask before pushing anything else.
+6. **Before stopping,** run `wb plan check` and fix what it reports for this worktree.
 
 ## Tools
 
@@ -135,6 +146,7 @@ Each kind of document has its own directory and scaffold. `wb new <type> "<title
 `wb new --list` shows every type, including any the template adds beyond these. Anything else is a free-form note in `notes/`, or reference material in `notes/references/`; those don't need frontmatter.
 
 - **Frontmatter.** Typed documents share these fields: `type`; `status` (the scaffold's comment lists the values); `created` and `updated`; `owner`; `plan`, the plan it came from, by file name; `repos`; `tags`; `supersedes` and `superseded_by`, by file name; and `links`, copies published elsewhere (a doc, an issue, a thread). Keep `status` and `updated` current. The title is the first heading.
+- **Reasons you inferred.** If the user didn't say why a choice was made, write the reasons you think apply, mark them as yours ("inferred, to confirm"), and keep the decision `status: proposed` until the user confirms them.
 - **Superseded, not deleted.** When a decision or spec replaces an earlier one, give the new one `supersedes:`, and set the old one's `superseded_by:` and `status: superseded`.
 - **Documents stay put.** Don't move or rename them: other notes and tasks link to their paths.
 

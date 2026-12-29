@@ -25,11 +25,23 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
         format!("{}/AGENTS.md", root.display()),
         "wb brief".to_owned(),
         "tester/fix-login".to_owned(),
+        // Worktree sessions read the part of AGENTS.md written for them first.
+        "\"In a worktree\"".to_owned(),
     ] {
         assert!(
             pointer.contains(&expected),
             "no {expected:?} in:\n{pointer}"
         );
+    }
+    let agents = read(&root.join("AGENTS.md"));
+    let section = agents
+        .split("\n## In a worktree\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .unwrap_or_else(|| panic!("no In a worktree section in:\n{agents}"));
+    // The rules that keep parallel worktree sessions apart apply there too.
+    for needed in ["Working in repos", "Committing workspace changes", "Tools"] {
+        assert!(section.contains(needed), "no {needed} in:\n{section}");
     }
     // An `@` import outside the project needs approval in Claude Code.
     assert!(!pointer.contains('@'), "{pointer}");
@@ -363,4 +375,20 @@ fn upgrade_warns_about_a_clone_it_cant_read_and_carries_on() {
         .success()
         .stderr(contains("repos/lib"))
         .stdout(contains("worktrees/app/topic/CLAUDE.local.md"));
+}
+
+#[test]
+fn the_push_line_quotes_the_branch() {
+    let env = Env::new();
+    let root = env.workspace_with_repo(&env.upstream("app"), &[]);
+    // Git allows `$` in a branch name; pasted unquoted, the shell would expand it.
+    env.wb(&root)
+        .args(["worktree", "new", "app", "fix$HOME"])
+        .assert()
+        .success();
+    let pointer = read(&root.join("worktrees/app/fix$HOME/CLAUDE.local.md"));
+    assert!(
+        pointer.contains("`git push -u origin 'tester/fix$HOME'`"),
+        "{pointer}"
+    );
 }

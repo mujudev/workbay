@@ -719,6 +719,8 @@ fn output_path(source_path: &str) -> Result<(String, bool)> {
 fn environment<'source>() -> Environment<'source> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
+    // `{{ branch | shell }}`: a value quoted for a POSIX shell, for commands agents copy.
+    env.add_filter("shell", |value: String| crate::shell::word(&value));
     env.set_syntax(
         SyntaxConfig::builder()
             .trim_blocks(true)

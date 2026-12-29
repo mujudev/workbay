@@ -62,6 +62,8 @@ Worktree files belong to workbay, not the repo:
 | `worktree` | Worktree files only: the worktree's path in the workspace, like `worktrees/api/fix-login`. |
 | `created_branch` | Worktree files only: the branch, when `wb worktree new` created it; `""` for a branch that already existed (a shared branch, or a pull request's), so settings can pre-approve pushing only branches the worktree owns. |
 
+The `shell` filter quotes a value for a POSIX shell, for commands people or agents copy: `git push -u origin {{ created_branch | shell }}`.
+
 An undefined variable is an error, so typos don't render as empty strings. Test optional ones with `{% if team is defined %}`.
 
 A workspace keeps the variables it was created with (in `.workbay/state.toml`), so upgrades render the same way. Change one with `wb upgrade --var key=value`.
