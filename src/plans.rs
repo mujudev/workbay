@@ -1007,6 +1007,10 @@ pub fn claiming_plan<'a>(
 pub fn slugify(title: &str) -> String {
     let mut slug = String::new();
     for c in title.chars() {
+        // "banker's" is one word: `bankers`, not `banker-s`.
+        if matches!(c, '\'' | '\u{2019}') {
+            continue;
+        }
         if c.is_ascii_alphanumeric() {
             slug.push(c.to_ascii_lowercase());
         } else if !slug.ends_with('-') && !slug.is_empty() {
@@ -1358,6 +1362,7 @@ Body.
         assert_eq!(slugify("Fix the Login bug!"), "fix-the-login-bug");
         assert_eq!(slugify("  --weird__spacing--  "), "weird-spacing");
         assert_eq!(slugify("ünïcode only"), "n-code-only");
+        assert_eq!(slugify("Don’t use banker's"), "dont-use-bankers");
         assert!(slugify(&"x".repeat(100)).len() <= 60);
     }
 

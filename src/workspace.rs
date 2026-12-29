@@ -16,13 +16,35 @@ pub struct Workspace {
     pub manifest: Manifest,
 }
 
+/// The names of the directories in `dir` that are workspaces, sorted.
+fn child_workspaces(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|entry| entry.path().join(manifest::FILE_NAME).is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 impl Workspace {
     /// The workspace containing the current directory.
     pub fn discover() -> Result<Self> {
         let cwd = env::current_dir()?;
         let Some(root) = find_root(&cwd) else {
+            // Right after `wb init <name>`, the new workspace is a directory down.
+            let children = child_workspaces(&cwd);
+            let hint = match children.as_slice() {
+                [only] => format!("; there's one in {only}: `cd {}`", crate::shell::word(only)),
+                [] => "; create one with `wb init <name>`".to_owned(),
+                many => format!("; workspaces here: {} (cd into one)", many.join(", ")),
+            };
             bail!(
-                "not inside a workspace (no {} in {} or any parent); create one with `wb init <name>`",
+                "not inside a workspace (no {} in {} or any parent){hint}",
                 manifest::FILE_NAME,
                 cwd.display()
             );

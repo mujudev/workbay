@@ -10,6 +10,7 @@ const WARNING: Style = AnsiColor::Yellow.on_default().bold();
 const ERROR: Style = AnsiColor::Red.on_default().bold();
 const HEADER: Style = Style::new().bold();
 const GOOD: Style = AnsiColor::Green.on_default().bold();
+const INFO: Style = AnsiColor::Blue.on_default().bold();
 
 /// "1 commit", "2 commits": a count with its noun, singular or plural.
 pub fn count(n: usize, singular: &str, plural: &str) -> String {
@@ -59,6 +60,8 @@ pub fn error(err: &anyhow::Error) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
     Ok,
+    /// Worth knowing, but nothing is wrong: something optional isn't set up.
+    Info,
     Warn,
     Fail,
 }
@@ -67,6 +70,7 @@ pub enum Check {
 pub fn check(outcome: Check, message: impl Display) {
     let (style, mark) = match outcome {
         Check::Ok => (GOOD, "ok  "),
+        Check::Info => (INFO, "info"),
         Check::Warn => (WARNING, "warn"),
         Check::Fail => (ERROR, "FAIL"),
     };

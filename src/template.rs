@@ -131,6 +131,25 @@ pub struct Template {
     exclude: Vec<String>,
     files: SourceFiles,
     worktree_files: SourceFiles,
+    /// Which template in the chain supplies each output file, keyed by `origin_key`.
+    origins: BTreeMap<String, Origin>,
+}
+
+/// Where a template's file comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The template whose file it is.
+    pub from: String,
+    /// Whether it's the loaded template's own file, not an ancestor's. Not from the
+    /// names: a template of yours can extend the built-in one of the same name.
+    pub own: bool,
+    /// The ancestor whose file of the same name this one replaces, if any.
+    pub overrides: Option<String>,
+}
+
+/// `scope` is `""` for the workspace files, or `worktree`, with `/<layer>` for a layer's.
+fn origin_key(scope: &str, path: &str) -> String {
+    format!("{scope}\t{path}")
 }
 
 /// A rendered template: output path to file contents.
@@ -331,6 +350,18 @@ impl Template {
         Ok((base, layers))
     }
 
+    /// Which template in the chain supplies a file: `layer` is the layer it's in, if
+    /// any, and `worktree` whether it's a worktree file.
+    pub fn origin(&self, path: &str, layer: Option<&str>, worktree: bool) -> Option<&Origin> {
+        let scope = match (worktree, layer) {
+            (false, None) => String::new(),
+            (false, Some(layer)) => format!("/{layer}"),
+            (true, None) => "worktree".to_owned(),
+            (true, Some(layer)) => format!("worktree/{layer}"),
+        };
+        self.origins.get(&origin_key(&scope, path))
+    }
+
     /// Like `output_paths`, for the files rendered into worktrees.
     pub fn worktree_output_paths(&self) -> Result<(Vec<String>, LayerPaths)> {
         let base = paths_of(&self.worktree_files)?;
@@ -504,6 +535,7 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
             exclude: Vec::new(),
             files: BTreeMap::new(),
             worktree_files: BTreeMap::new(),
+            origins: BTreeMap::new(),
         },
     };
     if !template.name.is_empty() {
@@ -524,36 +556,71 @@ fn load_inherited(name: &str, lookup: Lookup, depth: usize) -> Result<Template> 
             entry.description = spec.description;
         }
     }
+    let mut own = Own {
+        origins: &mut template.origins,
+        name,
+        loaded: depth == 0,
+    };
     for (layer, files) in parts.layer_files {
-        replace_files(&mut template.layers.entry(layer).or_default().files, files);
+        let scope = format!("/{layer}");
+        let entry = template.layers.entry(layer).or_default();
+        own.replace(&mut entry.files, files, &scope);
     }
     for (layer, files) in parts.worktree_layer_files {
-        let layer = template.layers.entry(layer).or_default();
-        replace_files(&mut layer.worktree_files, files);
+        let scope = format!("worktree/{layer}");
+        let entry = template.layers.entry(layer).or_default();
+        own.replace(&mut entry.worktree_files, files, &scope);
     }
-    replace_files(&mut template.worktree_files, parts.worktree_files);
+    own.replace(
+        &mut template.worktree_files,
+        parts.worktree_files,
+        "worktree",
+    );
+    own.replace(&mut template.files, parts.files, "");
     for (name, spec) in parts.spec.types {
         template.type_specs.entry(name).or_default().extend(spec);
     }
     template.rules.extend(parts.spec.upgrade);
     template.exclude.extend(parts.spec.exclude);
-    replace_files(&mut template.files, parts.files);
     for layer in &template.default_layers {
         template.require_layer(layer)?;
     }
     Ok(template)
 }
 
-/// Adds a template's own files to the ones it inherits. Its file replaces an inherited
-/// one with the same output path, whichever has the `.jinja` suffix.
-fn replace_files(inherited: &mut SourceFiles, own: SourceFiles) {
-    let outputs: Vec<String> = own
-        .keys()
-        .filter_map(|source| output_path(source).ok().map(|(path, _)| path))
-        .collect();
-    inherited
-        .retain(|source, _| output_path(source).map_or(true, |(path, _)| !outputs.contains(&path)));
-    inherited.extend(own);
+/// One template's own files, as they're added to what it inherits.
+struct Own<'a> {
+    origins: &'a mut BTreeMap<String, Origin>,
+    name: &'a str,
+    /// Whether this is the template being loaded, not one it extends.
+    loaded: bool,
+}
+
+impl Own<'_> {
+    /// Adds the template's own files to the ones it inherits. Its file replaces an
+    /// inherited one with the same output path, whichever has the `.jinja` suffix.
+    fn replace(&mut self, inherited: &mut SourceFiles, own: SourceFiles, scope: &str) {
+        let outputs: Vec<String> = own
+            .keys()
+            .filter_map(|source| output_path(source).ok().map(|(path, _)| path))
+            .collect();
+        for path in &outputs {
+            let key = origin_key(scope, path);
+            let overrides = self.origins.get(&key).map(|origin| origin.from.clone());
+            self.origins.insert(
+                key,
+                Origin {
+                    from: self.name.to_owned(),
+                    own: self.loaded,
+                    overrides,
+                },
+            );
+        }
+        inherited.retain(|source, _| {
+            output_path(source).map_or(true, |(path, _)| !outputs.contains(&path))
+        });
+        inherited.extend(own);
+    }
 }
 
 struct Parts {

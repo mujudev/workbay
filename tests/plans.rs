@@ -515,6 +515,33 @@ fn inside_a_worktree_the_plan_argument_is_optional() {
 }
 
 #[test]
+fn plan_note_says_how_to_commit_the_plan() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    let name = plan.file_name().unwrap().to_str().unwrap();
+    env.wb(&root)
+        .args(["plan", "note", "fix-login", "Found the bug"])
+        .assert()
+        .success()
+        .stderr(contains(format!(
+            "git -C \"$(wb root)\" add -- notes/plans/{name}"
+        )));
+}
+
+#[test]
+fn with_one_open_plan_the_error_names_it() {
+    let env = Env::new();
+    let (root, plan) = workspace_with_plan(&env, "Fix login");
+    // Named, not assumed: a note in the wrong plan is worse than a second try.
+    env.wb(&root)
+        .args(["plan", "note", "Where does this go?"])
+        .assert()
+        .failure()
+        .stderr(contains("the only open plan is fix-login"));
+    assert!(!read(&plan).contains("Where does"));
+}
+
+#[test]
 fn a_mistyped_plan_name_gets_a_suggestion() {
     let env = Env::new();
     let (root, _) = workspace_with_plan(&env, "Fix login");

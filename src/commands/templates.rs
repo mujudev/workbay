@@ -85,24 +85,43 @@ fn show(name: &str) -> Result<()> {
     println!();
     let (base, layers) = template.output_paths()?;
     ui::heading("Files");
+    let from = |path: &str, layer: Option<&str>, worktree: bool| {
+        origin_note(&template, template.origin(path, layer, worktree))
+    };
     for path in base {
-        println!("  {path}");
+        println!("  {path}{}", from(&path, None, false));
     }
     for (layer, paths) in layers {
         for path in paths {
-            println!("  {path}  [{layer}]");
+            println!("  {path}  [{layer}]{}", from(&path, Some(&layer), false));
         }
     }
     let (base, layers) = template.worktree_output_paths()?;
     for path in base {
-        println!("  {path}  [worktree]");
+        println!("  {path}  [worktree]{}", from(&path, None, true));
     }
     for (layer, paths) in layers {
         for path in paths {
-            println!("  {path}  [worktree, {layer}]");
+            println!(
+                "  {path}  [worktree, {layer}]{}",
+                from(&path, Some(&layer), true)
+            );
         }
     }
     Ok(())
+}
+
+/// "  (from default)", for a template that inherits: whose file it is, and whether its
+/// own file replaces one an ancestor has.
+fn origin_note(template: &Template, origin: Option<&template::Origin>) -> String {
+    let Some(origin) = origin.filter(|_| !template.ancestors.is_empty()) else {
+        return String::new();
+    };
+    match &origin.overrides {
+        _ if !origin.own => format!("  (from {})", origin.from),
+        Some(ancestor) => format!("  (own, overrides {ancestor})"),
+        None => "  (own)".to_owned(),
+    }
 }
 
 fn new(name: &str, from: &str) -> Result<()> {

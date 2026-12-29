@@ -146,7 +146,7 @@ A workspace records its template's name, so everyone who works in it needs that 
 ## Trying a template
 
 ```sh
-wb template show mine
+wb template show mine         # its files, each marked as its own, overriding, or inherited
 cd "$(mktemp -d)" && wb init try --template mine --var team=core
 ```
 

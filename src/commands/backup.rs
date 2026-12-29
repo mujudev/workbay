@@ -1,6 +1,8 @@
 //! `wb backup`: push the workspace to its remote. The first time, when there's no
 //! remote, create a GitHub repo for it (private by default) with gh.
 
+use std::path::{Component, Path, PathBuf};
+
 use anyhow::{Result, bail};
 
 use crate::cli::BackupArgs;
@@ -28,7 +30,7 @@ pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>
                 "the workspace already has a remote ({url}); --name only applies when creating one"
             );
         }
-        ui::note(format_args!("pushing to {url}"));
+        ui::note(format_args!("pushing to {}", tidy_path(&url)));
         return git::push(root).map_err(|err| {
             // Rejected because a teammate pushed workspace commits this clone doesn't have?
             // git's own message went to the terminal, so ask the remote.
@@ -73,4 +75,24 @@ pub fn push_or_create(workspace: &Workspace, config: &Config, name: Option<&str>
         "backed up to https://github.com/{full_name} ({visibility})"
     ));
     Ok(())
+}
+
+/// A local remote path without `.` and `..` components (`git clone ../remotes/x` records
+/// `/work/../remotes/x`); anything else as is.
+fn tidy_path(url: &str) -> String {
+    let path = Path::new(url);
+    if !path.is_absolute() {
+        return url.to_owned();
+    }
+    let mut tidy = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                tidy.pop();
+            }
+            Component::CurDir => {}
+            other => tidy.push(other),
+        }
+    }
+    tidy.display().to_string()
 }

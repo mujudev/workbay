@@ -645,11 +645,12 @@ fn root_prints_the_workspace_root_from_anywhere_inside() {
         env.stdout(&root.join("notes/plans"), &["root"]),
         format!("{}\n", root.display())
     );
+    // A directory up, as right after `wb init demo`: it says where the workspace is.
     env.wb(&env.path())
         .arg("root")
         .assert()
         .failure()
-        .stderr(contains("wb init <name>"));
+        .stderr(contains("there's one in demo: `cd demo`"));
 }
 
 #[test]

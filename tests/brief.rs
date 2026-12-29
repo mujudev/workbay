@@ -244,3 +244,50 @@ fn brief_says_how_to_start_and_flags_template_text_at_the_root() {
     );
     assert!(!brief.contains("`wb plan step` and"), "{brief}");
 }
+
+#[test]
+fn the_root_brief_shows_what_a_waiting_plan_waits_for() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    new_plan(&env, &root, "Migrate ledger");
+    new_plan(&env, &root, "Quiet work");
+    env.wb(&root)
+        .args(["plan", "set", "migrate-ledger", "waiting_on=you"])
+        .assert()
+        .success();
+    for (plan, note) in [
+        ("migrate-ledger", "Review the API shape, then say go"),
+        ("quiet-work", "Nothing to see"),
+    ] {
+        env.wb(&root)
+            .args(["plan", "note", plan, note, "--author", "sam"])
+            .assert()
+            .success();
+    }
+    let brief = env.stdout(&root, &["brief"]);
+    // The latest entry says what's wanted, without opening the plan.
+    assert!(
+        brief.contains("(sam): Review the API shape, then say go"),
+        "{brief}"
+    );
+    assert!(!brief.contains("Nothing to see"), "{brief}");
+}
+
+#[test]
+fn the_root_brief_counts_an_uncommitted_plan_once() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let plan = new_plan(&env, &root, "Fix login");
+    env.git(&root, &["add", "--", plan.to_str().unwrap()]);
+    env.git(&root, &["commit", "-qm", "plan: fix login"]);
+    env.wb(&root)
+        .args(["plan", "set", "fix-login", "status=active"])
+        .assert()
+        .success();
+    let brief = env.stdout(&root, &["brief"]);
+    // The plan has a bullet of its own; the count is only for files nothing else names.
+    assert!(!brief.contains("uncommitted file"), "{brief}");
+    fs::write(root.join("scratch.txt"), "x\n").unwrap();
+    let brief = env.stdout(&root, &["brief"]);
+    assert!(brief.contains("1 other uncommitted file"), "{brief}");
+}

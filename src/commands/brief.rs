@@ -60,7 +60,26 @@ fn render() -> Result<String> {
         if let Ok(rows) = &rows {
             drift.extend(plan_state::main_clone_edits(&workspace, rows));
         }
-        let mut out = workspace_brief(&workspace, &plans, rows.as_deref(), &state, &drift);
+        // Uncommitted plans get a drift bullet each, so the brief doesn't count them again.
+        let unsaved: Vec<String> = views
+            .iter()
+            .filter(|view| {
+                view.drift
+                    .iter()
+                    .any(|d| matches!(d, plan_state::Drift::UnsavedEdits))
+            })
+            .map(|view| format!("{}/{}", plans::PLANS_DIR, view.plan.file_name))
+            .collect();
+        let mut out = workspace_brief(
+            &workspace,
+            &plans,
+            rows.as_deref(),
+            &state,
+            &Attention {
+                drift: &drift,
+                unsaved: &unsaved,
+            },
+        );
         // Not drift: worktrees that exist, just not on this machine.
         let elsewhere = plan_state::elsewhere(&views);
         if !elsewhere.is_empty() {
@@ -81,12 +100,19 @@ fn render() -> Result<String> {
     Ok(worktree_brief(&workspace, &plans, row, &state, &drift))
 }
 
+/// What the root brief's "Needs attention" starts from.
+struct Attention<'a> {
+    drift: &'a [String],
+    /// Plan files with uncommitted changes, which `drift` already reports.
+    unsaved: &'a [String],
+}
+
 fn workspace_brief(
     workspace: &Workspace,
     plans: &[Plan],
     rows: Result<&[Row], &anyhow::Error>,
     state: &dyn Fn(&Plan) -> String,
-    drift: &[String],
+    known: &Attention<'_>,
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -106,6 +132,16 @@ fn workspace_brief(
             state(plan),
             plan.title
         );
+        // What a waiting plan waits for is usually in its latest entry.
+        if plan
+            .meta
+            .waiting_on
+            .as_deref()
+            .is_some_and(|w| !w.trim().is_empty())
+            && let Some(entry) = plan.log.last()
+        {
+            push_entry(&mut out, "  latest: ", entry);
+        }
         any_open = true;
     }
     if !any_open {
@@ -122,13 +158,24 @@ fn workspace_brief(
     }
 
     let mut attention = workspace_attention(workspace);
-    if let Ok(changes) = git::change_count(&workspace.root, git::Untracked::Include)
-        && changes > 0
-    {
-        attention.push(format!(
-            "{} in the workspace; they may belong to another agent, so don't commit them blindly.",
-            ui::count(changes, "uncommitted file", "uncommitted files")
-        ));
+    if let Ok(changes) = git::change_count(&workspace.root, git::Untracked::Include) {
+        let named = git::changed_paths(&workspace.root, plans::PLANS_DIR)
+            .iter()
+            .filter(|path| known.unsaved.contains(path))
+            .count();
+        let others = changes.saturating_sub(named);
+        if others > 0 {
+            let (one, many) = if named > 0 {
+                ("other uncommitted file", "other uncommitted files")
+            } else {
+                ("uncommitted file", "uncommitted files")
+            };
+            attention.push(format!(
+                "{} in the workspace; they may belong to another agent, so don't commit them \
+                 blindly.",
+                ui::count(others, one, many)
+            ));
+        }
     }
     for plan in plans {
         if let Some(problem) = &plan.problem {
@@ -136,7 +183,7 @@ fn workspace_brief(
         }
         attention.extend(placeholders(workspace, plan));
     }
-    attention.extend_from_slice(drift);
+    attention.extend_from_slice(known.drift);
     push_attention(&mut out, &attention);
     out
 }
@@ -284,21 +331,7 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
             plan.log.len()
         );
         for entry in &plan.log[start..] {
-            let author = entry
-                .author
-                .as_deref()
-                .map(|a| format!(" ({a})"))
-                .unwrap_or_default();
-            let mut lines = entry.text.lines();
-            let _ = writeln!(
-                out,
-                "  - {}{author}: {}",
-                entry.date,
-                lines.next().unwrap_or_default()
-            );
-            for line in lines {
-                let _ = writeln!(out, "    {line}");
-            }
+            push_entry(out, "  - ", entry);
         }
     }
     // The name is untrusted, and this line is a command agents run.
@@ -307,6 +340,25 @@ fn push_plan(out: &mut String, plan: &Plan, state: &str) {
         "\nAfter each commit here, log it: wb plan note {} \"<what it did; what's next>\"",
         plans::command_name(plan)
     );
+}
+
+/// One progress log entry: its date, author, and text, continuation lines indented.
+fn push_entry(out: &mut String, lead: &str, entry: &plans::LogEntry) {
+    let author = entry
+        .author
+        .as_deref()
+        .map(|a| format!(" ({a})"))
+        .unwrap_or_default();
+    let mut lines = entry.text.lines();
+    let _ = writeln!(
+        out,
+        "{lead}{}{author}: {}",
+        entry.date,
+        lines.next().unwrap_or_default()
+    );
+    for line in lines {
+        let _ = writeln!(out, "    {line}");
+    }
 }
 
 fn workspace_attention(workspace: &Workspace) -> Vec<String> {

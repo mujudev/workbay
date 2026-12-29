@@ -183,16 +183,26 @@ fn list(workspace: &Workspace, json: bool) -> Result<()> {
     let rows: Vec<Vec<String>> = types
         .iter()
         .map(|(name, doc_type)| {
+            let mut required = if doc_type.required.is_empty() {
+                "-".to_owned()
+            } else {
+                doc_type.required.join(", ")
+            };
+            // Strict: `wb doctor --strict` fails on its gaps.
+            if doc_type.strict {
+                required.push_str(" (strict)");
+            }
             vec![
                 name.clone(),
                 format!("{}/", doc_type.dir),
+                required,
                 doc_type.description.clone(),
             ]
         })
         .collect();
     anstream::print!(
         "{}",
-        ui::table(&["TYPE", "DIRECTORY", "DESCRIPTION"], &rows)
+        ui::table(&["TYPE", "DIRECTORY", "REQUIRED", "DESCRIPTION"], &rows)
     );
     if !recorded {
         ui::note(format_args!(

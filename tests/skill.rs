@@ -131,7 +131,8 @@ fn doctor_reports_whether_the_skill_is_current() {
     env.wb(&env.path())
         .arg("doctor")
         .assert()
-        .stdout(contains("no agent skill installed"));
+        // Information, not an "ok": nothing is installed.
+        .stdout(contains("info  no agent skill installed"));
 
     env.wb(&env.path())
         .args(["skill", "install", "--target", "claude"])

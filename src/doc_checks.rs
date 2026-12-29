@@ -207,6 +207,17 @@ fn check_document(
             }
         }
     }
+    // A draft isn't written yet (plans are checked above, from `active` on).
+    let status = fields.get("status").and_then(serde_json::Value::as_str);
+    if name != PLAN && status != Some("draft") {
+        unwritten(root, doc_type, &path, &text, findings);
+    }
+    if status == Some("accepted") && fields.get("owner").is_some_and(is_empty) {
+        findings.push(finding(
+            &path,
+            "accepted, but `owner` is empty: say who made the call",
+        ));
+    }
     if let Some(declared) = fields.get("type").and_then(serde_json::Value::as_str)
         && declared != name
     {
@@ -242,6 +253,37 @@ fn is_empty(value: &serde_json::Value) -> bool {
         serde_json::Value::Object(map) => map.is_empty(),
         _ => false,
     }
+}
+
+/// Sections of a document past its draft that still hold its scaffold's text: never
+/// written.
+fn unwritten(
+    root: &Path,
+    doc_type: &crate::doc_types::DocType,
+    path: &str,
+    text: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(scaffold) = scaffold_text(root, doc_type) else {
+        return;
+    };
+    let sections = plans::placeholder_sections(text, &scaffold);
+    if !sections.is_empty() {
+        findings.push(finding(
+            path,
+            format!(
+                "still has its scaffold's text in {}; write those sections, or delete them",
+                sections.join(", ")
+            ),
+        ));
+    }
+}
+
+/// A type's scaffold, if it can be read (and isn't reached through a symlink).
+fn scaffold_text(root: &Path, doc_type: &crate::doc_types::DocType) -> Option<String> {
+    let scaffold = doc_type.scaffold();
+    workspace::reject_symlinks(root, Path::new(&scaffold)).ok()?;
+    fs::read_to_string(root.join(scaffold)).ok()
 }
 
 fn agents_size(root: &Path, findings: &mut Vec<Finding>) {

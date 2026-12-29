@@ -19,7 +19,7 @@ Then check everything:
 wb doctor
 ```
 
-`wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too, its documents included: typed documents without frontmatter or required fields, broken relative links, an `AGENTS.md` too long for agents to read every session, and files git can see that look like secrets, symlinks, or large binaries outside `assets/`. Those are warnings; `wb doctor --strict` fails on gaps in document types a template marks strict, for CI or a pre-commit hook.
+`wb doctor` checks git, gh, your config, and shell integration, and says how to fix what it finds. Run it inside a workspace to check that workspace too, its documents included: typed documents without frontmatter or required fields, still holding their scaffold's text, or accepted with no `owner`, an `AGENTS.md` Scope line left as the template wrote it, broken relative links, an `AGENTS.md` too long for agents to read every session, and files git can see that look like secrets, symlinks, or large binaries outside `assets/`. Those are warnings; `wb doctor --strict` fails on gaps in document types a template marks strict, for CI or a pre-commit hook.
 
 Branches you create get a prefix, `<prefix>/<topic>`. By default it's your GitHub login, read from `gh`. To use something else, run `wb config set branch_prefix <you>`. [configuration.md](configuration.md) covers that and every other setting.
 
@@ -115,7 +115,7 @@ Plans are one of the workspace's document types. The default template has five m
 
 ```sh
 wb new decision "Use Postgres"   # prints notes/decisions/0001-use-postgres.md
-wb new --list                    # the workspace's types
+wb new --list                    # the workspace's types, with their required fields
 ```
 
 They share frontmatter fields (`type`, `status`, `created`, `updated`, `owner`, `plan`, `repos`, `tags`, `supersedes`, `superseded_by`, `links`), and the workspace's `AGENTS.md` tells agents when to write each. Anything else can be a free-form note in `notes/`. A template can add types or change these (see [document types](templates.md#document-types)).

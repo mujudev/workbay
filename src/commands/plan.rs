@@ -80,6 +80,15 @@ fn find_or_here(workspace: &Workspace, query: Option<&str>) -> Result<Plan> {
     let all = plans::load_all(&workspace.root)?;
     let here = std::env::current_dir()?;
     let Some(plan) = plan_state::claiming_plan_at(workspace, &all, &here) else {
+        // Named, not assumed: a note in the wrong plan is worse than a second try.
+        let mut open = all.iter().filter(|plan| plan.is_open());
+        if let (Some(only), None) = (open.next(), open.next()) {
+            bail!(
+                "say which plan: this directory isn't in a worktree a plan claims, and the only \
+                 open plan is {}",
+                plans::slug_after_date(plans::command_name(only))
+            );
+        }
         bail!(
             "say which plan (`wb plan ls` lists them): this directory isn't in a worktree a plan claims"
         );
@@ -215,7 +224,15 @@ fn note(
     })?;
     plan_state::record_logged(workspace, &plan.file_name, &entry.date);
     plan_state::record_written(workspace, &plan.file_name);
-    ui::note(format_args!("logged in notes/plans/{}", plan.file_name));
+    let relative = format!("notes/plans/{}", plan.file_name);
+    ui::note(format_args!(
+        "logged in {relative}; commit it: `{}`",
+        plans::commit_command(
+            &relative,
+            "plan",
+            &format!("{}: <what changed>", plans::command_name(&plan))
+        )
+    ));
     Ok(())
 }
 

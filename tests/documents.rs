@@ -630,6 +630,27 @@ fn doctor_checks_typed_documents() {
     assert!(report.contains("0 typed documents"), "{report}");
 
     new_doc(&env, &root, &["decision", "Use Postgres"]);
+    // Written, not just created: a complete decision has nothing to report.
+    let decision = root.join("notes/decisions/0001-use-postgres.md");
+    let mut text = read(&decision);
+    for (scaffold, written) in [
+        (
+            "What forced a choice: the problem, the constraints, and what we knew at the time.",
+            "We need a database.",
+        ),
+        ("What we chose, in a sentence or two.", "Postgres."),
+        (
+            "- **Option:** why we didn't pick it.",
+            "- **SQLite:** one writer.",
+        ),
+        (
+            "What gets easier, what gets harder, and what would tell us this was wrong.",
+            "Ops gets harder.",
+        ),
+    ] {
+        text = text.replace(scaffold, written);
+    }
+    fs::write(&decision, text).unwrap();
     env.git(&root, &["add", "notes/decisions"]);
     env.git(&root, &["commit", "-qm", "notes: decision"]);
     new_doc(&env, &root, &["runbook", "Rotate keys"]);
@@ -1027,5 +1048,124 @@ fn uncommitted_documents_are_flagged_wherever_their_type_lives() {
     assert!(
         report.contains("docs/adr/0001-use-postgres.md: not committed"),
         "{report}"
+    );
+}
+
+#[test]
+fn doctor_flags_untouched_scaffolds_and_accepted_documents_nobody_owns() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let path = PathBuf::from(
+        env.stdout(&root, &["new", "decision", "Plain JSON health response"])
+            .trim(),
+    );
+    // A draft isn't written yet: only documents past it are checked.
+    env.wb(&root)
+        .args(["new", "spec", "Search"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("search.md: still has").not());
+    let relative = "notes/decisions/0001-plain-json-health-response.md";
+    env.wb(&root).arg("doctor").assert().stdout(contains(format!(
+        "{relative}: still has its scaffold's text in Context, Decision, Alternatives, Consequences"
+    )));
+
+    // Filled in and accepted, but nobody owns the call.
+    fs::write(
+        &path,
+        "---\ntype: decision\nstatus: accepted\ncreated: 2026-12-29\nowner:\n---\n\n\
+         # Plain JSON health response\n\n## Context\n\nWe needed one.\n\n## Decision\n\n\
+         Plain JSON.\n",
+    )
+    .unwrap();
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("accepted, but `owner` is empty").and(contains("scaffold's text").not()));
+}
+
+#[test]
+fn doctor_flags_the_template_scope_line() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    env.wb(&root).arg("doctor").assert().stdout(contains(
+        "AGENTS.md: the Scope line is still the template's",
+    ));
+    let agents = read(&root.join("AGENTS.md")).replace(
+        "One line describing what belongs in this workspace and what doesn't.",
+        "The billing services and their docs; not the web app.",
+    );
+    fs::write(root.join("AGENTS.md"), agents).unwrap();
+    env.wb(&root)
+        .arg("doctor")
+        .assert()
+        .stdout(contains("Scope line").not());
+}
+
+#[test]
+fn new_list_shows_required_fields_and_strictness() {
+    let env = Env::new();
+    let spec = format!("{CLIPPING}required = [\"created\", \"title\"]\nstrict = true\n");
+    let root = workspace_from(
+        &env,
+        &spec,
+        &[("files/notes/clippings/TEMPLATE.md", CLIPPING_SCAFFOLD)],
+    );
+    env.wb(&root)
+        .args(["new", "--list"])
+        .assert()
+        .success()
+        .stdout(contains("REQUIRED").and(contains("created, title (strict)")));
+}
+
+#[test]
+fn template_show_marks_overridden_and_inherited_files() {
+    let env = Env::new();
+    env.template(
+        "mine",
+        "extends = \"default\"\n",
+        &[
+            ("files/AGENTS.md.jinja", "# {{ name }}\n"),
+            ("files/notes/meetings/README.md", "Meetings.\n"),
+        ],
+    );
+    env.wb(&env.path())
+        .args(["template", "show", "mine"])
+        .assert()
+        .success()
+        .stdout(
+            contains("  AGENTS.md  (own, overrides default)")
+                .and(contains("  notes/meetings/README.md  (own)"))
+                .and(contains("  README.md  (from default)"))
+                .and(contains("  CLAUDE.md  [claude]  (from default)")),
+        );
+    // A template of yours named like the built-in one it extends: still told apart.
+    env.template(
+        "default",
+        "extends = \"default\"\n",
+        &[("files/notes/meetings/README.md", "Meetings.\n")],
+    );
+    env.wb(&env.path())
+        .args(["template", "show", "default"])
+        .assert()
+        .success()
+        .stdout(
+            contains("  notes/meetings/README.md  (own)")
+                .and(contains("  README.md  (from default)")),
+        );
+}
+
+#[test]
+fn slugs_drop_apostrophes() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let path = env.stdout(&root, &["new", "decision", "Use banker's rounding"]);
+    assert!(
+        path.trim()
+            .ends_with("notes/decisions/0001-use-bankers-rounding.md"),
+        "{path}"
     );
 }

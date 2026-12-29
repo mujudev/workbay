@@ -109,7 +109,7 @@ fn agent_skill(report: &mut Report) {
     let installed = skill::installed();
     if installed.is_empty() {
         report.check(
-            Check::Ok,
+            Check::Info,
             "no agent skill installed (`wb skill install` teaches coding agents to use wb)",
         );
     }
@@ -235,6 +235,7 @@ fn current_workspace(report: &mut Report, root: &Path, config: Option<&Config>, 
         );
     }
     procedures(report, root);
+    scope(report, root);
     // The workspace's branches are prefixed and you have no prefix: new branches are refused.
     if let Some(config) = config
         && let Ok(recorded) = worktree_files::recorded_prefix(&workspace)
@@ -325,6 +326,25 @@ fn drift(
     }
     for finding in plan_state::main_clone_edits(workspace, &rows) {
         report.check(Check::Warn, finding);
+    }
+}
+
+/// The default template's placeholder for AGENTS.md's Scope line.
+const SCOPE_PLACEHOLDER: &str =
+    "**Scope:** One line describing what belongs in this workspace and what doesn't.";
+
+/// Agents read AGENTS.md's Scope line to decide what belongs here: the template's
+/// placeholder tells them nothing.
+fn scope(report: &mut Report, root: &Path) {
+    if workspace::reject_symlinks(root, Path::new("AGENTS.md")).is_ok()
+        && fs::read_to_string(root.join("AGENTS.md"))
+            .is_ok_and(|text| text.contains(SCOPE_PLACEHOLDER))
+    {
+        report.check(
+            Check::Warn,
+            "AGENTS.md: the Scope line is still the template's; say in one line what belongs in \
+             this workspace and what doesn't",
+        );
     }
 }
 

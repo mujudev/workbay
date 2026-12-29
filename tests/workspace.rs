@@ -128,6 +128,33 @@ fn commands_outside_a_workspace_say_how_to_start() {
         .assert()
         .success()
         .stdout(contains("not inside a workspace"));
+    // Right after `wb init demo`, the workspace is a directory down.
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .assert()
+        .success();
+    env.wb(&env.path())
+        .args(["repo", "add", "https://example.com/app.git"])
+        .assert()
+        .failure()
+        .stderr(contains("`cd demo`"));
+}
+
+#[test]
+fn backup_prints_a_local_remote_path_without_dot_dots() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let remote = env.path().join("shared.git");
+    env.git(
+        &env.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let roundabout = format!("{}/../shared.git", root.display());
+    env.git(&root, &["remote", "add", "origin", &roundabout]);
+    env.wb(&root)
+        .arg("backup")
+        .assert()
+        .stderr(contains(format!("pushing to {}", remote.display())));
 }
 
 #[test]
