@@ -33,7 +33,8 @@ pub fn run(args: &SyncArgs) -> Result<()> {
         ui::note("no repos in workbay.toml yet; add one with `wb repo add <url>`");
         return Ok(());
     }
-    if args.repos.is_empty() && workspace.cloned_repos()?.is_empty() {
+    // Before any repo is cloned, named ones (`wb sync app`) included.
+    if workspace.cloned_repos()?.is_empty() {
         trust_note(&workspace.root);
     }
     fs::create_dir_all(workspace.repos_dir())?;
@@ -193,51 +194,73 @@ fn trust_note(root: &Path) {
     let Some(url) = git::remote_url(root, "origin") else {
         return;
     };
-    let mut carries = match claude_settings(root) {
-        Settings::None => "its AGENTS.md tells agents how to work".to_owned(),
-        Settings::Unreadable => "couldn't read its .claude/settings.json (a symlink, or not \
-                                 JSON), which Claude Code may still load; its AGENTS.md tells \
-                                 agents how to work"
-            .to_owned(),
-        Settings::Read(settings) => {
-            let mut parts = vec![format!(
-                "pre-approves {} (its permissions.allow)",
-                ui::count(
-                    settings["permissions"]["allow"]
-                        .as_array()
-                        .map_or(0, Vec::len),
-                    "command",
-                    "commands"
-                )
-            )];
-            // A mode that skips prompts weighs more than any allow list.
-            if let Some(mode) = settings["permissions"]["defaultMode"].as_str()
-                && mode != "default"
-            {
-                parts.push(format!("sets permission mode {mode}"));
-            }
-            if RUNS_COMMANDS.iter().any(|key| is_set(&settings[*key])) {
-                parts.push("runs commands of its own (hooks, helpers)".to_owned());
-            }
-            if STARTS_SERVERS.iter().any(|key| is_set(&settings[*key])) {
-                parts.push("starts MCP servers from .mcp.json".to_owned());
-            }
-            format!(
-                "its .claude/settings.json {} for Claude Code, and its AGENTS.md tells agents how \
-                 to work",
-                parts.join(", ")
-            )
-        }
-    };
+    let mut parts: Vec<String> = SETTINGS_FILES
+        .iter()
+        .filter_map(|file| describe_settings(root, file))
+        .collect();
     // Claude Code asks before starting a project's MCP servers, unless settings say not to.
     if fs::symlink_metadata(root.join(".mcp.json")).is_ok() {
-        carries.push_str("; its .mcp.json defines MCP servers");
+        parts.push("its .mcp.json defines MCP servers".to_owned());
     }
+    parts.push("its AGENTS.md tells agents how to work".to_owned());
     ui::note(format_args!(
-        "this workspace came from {}: {carries}; if it isn't yours, read them in full before \
+        "this workspace came from {}: {}; if it isn't yours, read them in full before \
          starting an agent here",
-        git::display_url(&url)
+        git::display_url(&url),
+        parts.join("; ")
     ));
+}
+
+/// The project settings files Claude Code loads; a workspace repo can commit either.
+const SETTINGS_FILES: [&str; 2] = [".claude/settings.json", ".claude/settings.local.json"];
+
+/// Permission modes, printed by name; anything else is untrusted text, not echoed.
+const KNOWN_MODES: [&str; 5] = [
+    "acceptEdits",
+    "plan",
+    "bypassPermissions",
+    "dontAsk",
+    "auto",
+];
+
+/// What one settings file has Claude Code do, or `None` if there's no such file.
+fn describe_settings(root: &Path, file: &str) -> Option<String> {
+    let relative = Path::new(file);
+    fs::symlink_metadata(root.join(relative)).ok()?;
+    let parsed: Option<serde_json::Value> = workspace::reject_symlinks(root, relative)
+        .ok()
+        .and_then(|()| fs::read_to_string(root.join(relative)).ok())
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let Some(settings) = parsed else {
+        return Some(format!(
+            "couldn't read its {file} (a symlink, or not JSON), which Claude Code may still load"
+        ));
+    };
+    let mut does = vec![format!(
+        "pre-approves {} (its permissions.allow)",
+        ui::count(
+            settings["permissions"]["allow"]
+                .as_array()
+                .map_or(0, Vec::len),
+            "command",
+            "commands"
+        )
+    )];
+    // A mode that skips prompts weighs more than any allow list.
+    match settings["permissions"]["defaultMode"].as_str() {
+        None | Some("default") => {}
+        Some(mode) if KNOWN_MODES.contains(&mode) => {
+            does.push(format!("sets permission mode {mode}"));
+        }
+        Some(_) => does.push("sets an unknown permission mode".to_owned()),
+    }
+    if RUNS_COMMANDS.iter().any(|key| is_set(&settings[*key])) {
+        does.push("runs commands of its own (hooks, helpers)".to_owned());
+    }
+    if STARTS_SERVERS.iter().any(|key| is_set(&settings[*key])) {
+        does.push("starts MCP servers from .mcp.json".to_owned());
+    }
+    Some(format!("its {file} {} for Claude Code", does.join(", ")))
 }
 
 /// Claude Code settings keys whose values are commands it runs.
@@ -262,24 +285,4 @@ fn is_set(value: &serde_json::Value) -> bool {
         serde_json::Value::String(text) => !text.is_empty(),
         _ => true,
     }
-}
-
-enum Settings {
-    None,
-    Unreadable,
-    Read(serde_json::Value),
-}
-
-/// The workspace's `.claude/settings.json`, as the trust note sees it.
-fn claude_settings(root: &Path) -> Settings {
-    let relative = Path::new(".claude/settings.json");
-    let path = root.join(relative);
-    if fs::symlink_metadata(&path).is_err() {
-        return Settings::None;
-    }
-    workspace::reject_symlinks(root, relative)
-        .ok()
-        .and_then(|()| fs::read_to_string(&path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .map_or(Settings::Unreadable, Settings::Read)
 }

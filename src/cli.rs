@@ -547,13 +547,10 @@ pub enum PlanCommand {
         override_usage = "wb plan note [PLAN] <MESSAGE> [--author <AUTHOR>]"
     )]
     Note {
-        /// The plan: a file name, the slug after the date, or a unique part of either.
-        /// Inside a worktree a plan claims, leave it out to mean that plan.
-        #[arg(value_name = "PLAN")]
-        plan: String,
-        /// What happened, and what's next.
-        #[arg(value_name = "MESSAGE")]
-        message: Option<String>,
+        /// The plan (a file name, the slug after the date, or a unique part of either;
+        /// optional inside its worktree), then the entry: what happened, and what's next.
+        #[arg(value_name = "PLAN | MESSAGE", required = true, num_args = 1..=2)]
+        args: Vec<String>,
         /// Who's writing: a person, or the agent's name.
         #[arg(long, env = "WORKBAY_AUTHOR", hide_env = true)]
         author: Option<String>,

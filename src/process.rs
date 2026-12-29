@@ -49,10 +49,26 @@ pub fn describe(cmd: &Command) -> String {
     let mut text = cmd.get_program().to_string_lossy().into_owned();
     for arg in cmd.get_args() {
         text.push(' ');
-        text.push_str(&arg.to_string_lossy());
+        // A URL can carry a login or token (`https://user:token@host/...`): never print it.
+        text.push_str(&crate::git::display_url(&arg.to_string_lossy()));
     }
     if let Some(dir) = cmd.get_current_dir() {
         text = format!("{text}` in `{}", dir.display());
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn described_commands_hide_tokens() {
+        let mut cmd = Command::new("git");
+        cmd.args(["clone", "--", "https://x:secret@example.com/r.git", "dest"]);
+        assert_eq!(
+            describe(&cmd),
+            "git clone -- https://example.com/r.git dest"
+        );
+    }
 }

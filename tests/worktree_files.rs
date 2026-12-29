@@ -17,7 +17,8 @@ fn the_claude_layer_points_worktree_sessions_at_the_workspace() {
         .args(["worktree", "new", "app", "fix-login"])
         .assert()
         .success()
-        .stderr(contains("wrote CLAUDE.local.md"));
+        // From the workspace root: the root has a .claude/ of its own.
+        .stderr(contains("wrote worktrees/app/fix-login/CLAUDE.local.md"));
     let worktree = root.join("worktrees/app/fix-login");
 
     let pointer = read(&worktree.join("CLAUDE.local.md"));

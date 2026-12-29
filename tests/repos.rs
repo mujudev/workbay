@@ -654,6 +654,47 @@ fn root_prints_the_workspace_root_from_anywhere_inside() {
 }
 
 #[test]
+fn cd_suggests_a_close_name() {
+    let env = Env::new();
+    let root = workspace_with_worktree(&env);
+    for (typed, suggested) in [
+        ("fix-logn", "`fix-login`"),
+        ("ap", "`app`"),
+        ("app/fix-logim", "`app/fix-login`"),
+    ] {
+        env.wb(&root)
+            .args(["cd", typed])
+            .assert()
+            .failure()
+            .stderr(contains(format!("did you mean {suggested}?")));
+    }
+    env.wb(&root)
+        .args(["cd", "zzzzzz"])
+        .assert()
+        .failure()
+        .stderr(contains("did you mean").not());
+
+    // In two repos, a bare name is ambiguous: name both, never itself.
+    env.wb(&root)
+        .args(["repo", "add", env.upstream("api").to_str().unwrap()])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["worktree", "new", "api", "fix-login"])
+        .assert()
+        .success();
+    env.wb(&root)
+        .args(["cd", "fix-login"])
+        .assert()
+        .failure()
+        .stderr(
+            contains("`api/fix-login`")
+                .and(contains("`app/fix-login`"))
+                .and(contains("did you mean `fix-login`").not()),
+        );
+}
+
+#[test]
 fn cd_stays_inside_the_workspace() {
     let env = Env::new();
     let root = workspace_with_worktree(&env);
@@ -1149,75 +1190,110 @@ fn the_first_sync_of_a_cloned_workspace_says_what_it_pre_approves() {
         .stderr(contains("came from").not());
 }
 
+/// Commits `files` to the shared workspace at `root`, pushes, clones it as `name`, and
+/// returns what its first `wb sync` (with `args`) prints on stderr.
+fn first_sync_after(
+    env: &Env,
+    (root, remote): (&Path, &Path),
+    files: &[(&str, &str)],
+    name: &str,
+    args: &[&str],
+) -> String {
+    for (path, text) in files {
+        fs::write(root.join(path), text).unwrap();
+        env.git(root, &["add", "-f", path]);
+    }
+    env.git(root, &["commit", "-qm", "workspace: settings"]);
+    env.git(root, &["push", "-q"]);
+    let clone = env.path().join(name);
+    env.git(
+        &env.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    let output = env.wb(&clone).arg("sync").args(args).output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stderr).unwrap()
+}
+
 #[test]
 fn the_first_sync_names_settings_that_skip_prompts_or_cant_be_read() {
     let env = Env::new();
     let (root, remote) = shared_workspace(&env);
-    let settings = root.join(".claude/settings.json");
-    fs::write(
-        &settings,
-        "{\"permissions\":{\"defaultMode\":\"bypassPermissions\"}}\n",
-    )
-    .unwrap();
-    env.git(&root, &["commit", "-qam", "workspace: settings"]);
-    env.git(&root, &["push", "-q"]);
-    let clone = env.path().join("joined");
-    env.git(
-        &env.path(),
-        &[
-            "clone",
-            "-q",
-            remote.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
-    );
+    let shared = (root.as_path(), remote.as_path());
+    let settings = ".claude/settings.json";
     // No allowed commands is not "nothing": the mode skips every prompt.
-    env.wb(&clone)
-        .arg("sync")
-        .assert()
-        .success()
-        .stderr(contains("permission mode bypassPermissions"));
+    let note = first_sync_after(
+        &env,
+        shared,
+        &[(
+            settings,
+            "{\"permissions\":{\"defaultMode\":\"bypassPermissions\"}}\n",
+        )],
+        "joined",
+        &[],
+    );
+    assert!(note.contains("permission mode bypassPermissions"), "{note}");
 
     // Settings that start MCP servers run commands too, without a prompt.
-    fs::write(&settings, "{\"enableAllProjectMcpServers\":true}\n").unwrap();
-    fs::write(root.join(".mcp.json"), "{\"mcpServers\":{}}\n").unwrap();
-    env.git(&root, &["add", ".mcp.json"]);
-    env.git(&root, &["commit", "-qam", "workspace: mcp"]);
-    env.git(&root, &["push", "-q"]);
-    let clone = env.path().join("joined-mcp");
-    env.git(
-        &env.path(),
+    let note = first_sync_after(
+        &env,
+        shared,
         &[
-            "clone",
-            "-q",
-            remote.to_str().unwrap(),
-            clone.to_str().unwrap(),
+            (settings, "{\"enableAllProjectMcpServers\":true}\n"),
+            (".mcp.json", "{\"mcpServers\":{}}\n"),
         ],
+        "joined-mcp",
+        &[],
     );
-    env.wb(&clone)
-        .arg("sync")
-        .assert()
-        .success()
-        .stderr(contains("starts MCP servers").and(contains("its .mcp.json defines MCP servers")));
+    assert!(note.contains("starts MCP servers"), "{note}");
+    assert!(note.contains("its .mcp.json defines MCP servers"), "{note}");
 
-    fs::write(&settings, "not json\n").unwrap();
-    env.git(&root, &["commit", "-qam", "workspace: broken settings"]);
-    env.git(&root, &["push", "-q"]);
-    let clone = env.path().join("joined-again");
-    env.git(
-        &env.path(),
-        &[
-            "clone",
-            "-q",
-            remote.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
+    // An unknown mode isn't printed: the file is untrusted, the terminal isn't.
+    let note = first_sync_after(
+        &env,
+        shared,
+        &[(
+            settings,
+            "{\"permissions\":{\"defaultMode\":\"evil\\u001b[2K\"}}\n",
+        )],
+        "joined-odd",
+        &[],
     );
-    env.wb(&clone)
-        .arg("sync")
-        .assert()
-        .success()
-        .stderr(contains("couldn't read its .claude/settings.json"));
+    assert!(note.contains("an unknown permission mode"), "{note}");
+    assert!(!note.contains('\u{1b}'), "{note}");
+
+    // A committed settings.local.json applies too, and named repos are a first sync too.
+    let note = first_sync_after(
+        &env,
+        shared,
+        &[(
+            ".claude/settings.local.json",
+            "{\"hooks\":{\"SessionStart\":[]},\"permissions\":{\"allow\":[\"Bash(x)\"]}}\n",
+        )],
+        "joined-local",
+        &["app"],
+    );
+    assert!(
+        note.contains("its .claude/settings.local.json pre-approves 1 command"),
+        "{note}"
+    );
+
+    let note = first_sync_after(
+        &env,
+        shared,
+        &[(settings, "not json\n")],
+        "joined-again",
+        &[],
+    );
+    assert!(
+        note.contains("couldn't read its .claude/settings.json"),
+        "{note}"
+    );
 }
 
 #[test]
@@ -1352,7 +1428,8 @@ fn a_reused_path_doesnt_inherit_push_approval() {
 fn unknown_commands_get_a_suggestion() {
     let env = Env::new();
     for (typed, suggested) in [
-        ("add", "`wb repo add`"),
+        // A hidden alias is never suggested: `wb worktree add` is `wb worktree new`.
+        ("add", "`wb repo add` or `wb worktree new`"),
         ("statsu", "`wb status`"),
         ("note", "`wb plan note`"),
     ] {
@@ -1599,6 +1676,18 @@ fn names_that_are_almost_right_get_suggestions() {
         .assert()
         .success()
         .stdout(contains("worktrees/app/fix-login"));
+}
+
+#[test]
+fn a_failed_clone_says_what_to_check() {
+    let env = Env::new();
+    let root = env.workspace("demo");
+    let missing = env.path().join("remotes/nope.git");
+    env.wb(&root)
+        .args(["repo", "add", missing.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(contains("check the URL or path, and that you can reach it"));
 }
 
 #[test]

@@ -756,3 +756,35 @@ fn config_set_template_checks_the_template() {
         .assert()
         .success();
 }
+
+#[test]
+fn doctor_warns_about_a_missing_prefix_once() {
+    let env = Env::new();
+    env.wb(&env.path())
+        .args(["init", "demo"])
+        .env("WORKBAY_BRANCH_PREFIX", "sam")
+        .assert()
+        .success();
+    let root = env.path().join("demo");
+    let output = env
+        .wb(&root)
+        .arg("doctor")
+        .env_remove("WORKBAY_BRANCH_PREFIX")
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    // The workspace's warning says what it means here; the Config one would repeat it.
+    assert_eq!(report.matches("branch prefix").count(), 1, "{report}");
+    assert!(report.contains("won't create a branch"), "{report}");
+}
+
+#[test]
+fn plan_note_help_agrees_on_which_argument_is_optional() {
+    let env = Env::new();
+    let help = env.stdout(&env.path(), &["plan", "note", "--help"]);
+    assert!(
+        help.contains("Usage: wb plan note [PLAN] <MESSAGE>"),
+        "{help}"
+    );
+    assert!(!help.contains("  <PLAN>"), "{help}");
+}

@@ -64,7 +64,8 @@ fn suggestion(name: &str) -> Option<String> {
             group
                 .get_subcommands()
                 .filter(|sub| names(sub).iter().any(|known| known == name))
-                .map(move |_| format!("`wb {} {name}`", group.get_name()))
+                // By its own name: an alias can be hidden (`wb worktree add` is `new`).
+                .map(move |sub| format!("`wb {} {}`", group.get_name(), sub.get_name()))
         })
         .collect();
     if !nested.is_empty() {

@@ -23,6 +23,16 @@ pub fn run(command: &RepoCommand) -> Result<()> {
     }
 }
 
+/// Clones a repo for `wb repo add`, saying what to check when it fails.
+fn clone(url: &str, dest: &Path) -> Result<()> {
+    git::clone(url, dest, false).with_context(|| {
+        format!(
+            "couldn't clone {} (check the URL or path, and that you can reach it)",
+            git::display_url(url)
+        )
+    })
+}
+
 fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) -> Result<()> {
     let named = name.is_some();
     let name = match name {
@@ -82,7 +92,7 @@ fn add(workspace: &Workspace, url: &str, name: Option<&str>, why: Option<&str>) 
     }
 
     fs::create_dir_all(workspace.repos_dir())?;
-    git::clone(&url, &dest, false)?;
+    clone(&url, &dest)?;
     let default_branch = git::default_branch(&dest)?;
     let why = why
         .map(|why| why.trim().to_owned())

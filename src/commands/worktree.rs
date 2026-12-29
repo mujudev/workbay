@@ -329,8 +329,10 @@ fn write_worktree_files(
     });
     match result {
         Ok(written) => {
+            // From the workspace root: the root has a .claude/ of its own.
+            let dir = workspace.relative(path);
             for file in written {
-                ui::note(format_args!("wrote {file}"));
+                ui::note(format_args!("wrote {dir}/{file}"));
             }
         }
         Err(err) => ui::warn(format_args!("couldn't write the worktree files: {err:#}")),

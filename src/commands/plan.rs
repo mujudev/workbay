@@ -31,22 +31,20 @@ pub fn run(command: &PlanCommand) -> Result<ExitCode> {
         PlanCommand::List { all, json } => list(&workspace, *all, *json),
         PlanCommand::Show { plan, log, json } => show(&workspace, plan.as_deref(), *log, *json),
         // With one argument, it's the message, and the plan is the one this worktree has.
-        PlanCommand::Note {
-            plan,
-            message,
-            author,
-        } => match message {
-            Some(message) => note(&workspace, Some(plan), message, author.as_deref()),
-            // A plan's name alone is a forgotten message, not a one-word entry.
-            None if plans::load_all(&workspace.root)?
-                .iter()
-                .any(|known| plans::names(known, plan)) =>
-            {
-                bail!(
-                    "the log entry is missing: `wb plan note {plan} \"<what happened; what's next>\"`"
-                )
+        PlanCommand::Note { args, author } => match args.as_slice() {
+            [plan, message] => note(&workspace, Some(plan), message, author.as_deref()),
+            // clap takes one or two.
+            [] | [_, _, ..] => unreachable!("wb plan note takes one or two arguments"),
+            [message] => {
+                // A plan's name alone is a forgotten message, not a one-word entry.
+                let all = plans::load_all(&workspace.root)?;
+                if all.iter().any(|known| plans::names(known, message)) {
+                    bail!(
+                        "the log entry is missing: `wb plan note {message} \"<what happened; what's next>\"`"
+                    );
+                }
+                note(&workspace, None, message, author.as_deref())
             }
-            None => note(&workspace, None, plan, author.as_deref()),
         },
         PlanCommand::Set { args } => set(&workspace, args),
         PlanCommand::Step { args, undo } => step(&workspace, args, *undo),

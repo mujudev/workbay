@@ -477,12 +477,9 @@ Append an entry to a plan's progress log, and set its `updated` date
 Usage: wb plan note [PLAN] <MESSAGE> [--author <AUTHOR>]
 
 Arguments:
-  <PLAN>
-          The plan: a file name, the slug after the date, or a unique part of either. Inside a
-          worktree a plan claims, leave it out to mean that plan
-
-  [MESSAGE]
-          What happened, and what's next
+  <PLAN | MESSAGE>...
+          The plan (a file name, the slug after the date, or a unique part of either; optional
+          inside its worktree), then the entry: what happened, and what's next
 
 Options:
       --author <AUTHOR>

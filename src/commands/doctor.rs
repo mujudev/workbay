@@ -172,7 +172,15 @@ fn settings(report: &mut Report) -> Option<Config> {
         ),
         Err(err) => report.check(Check::Fail, format_args!("default template: {err:#}")),
     }
-    match config.branch_prefix_for(None) {
+    // In a workspace that recorded a prefix, its section says what yours not being set
+    // means there: this one would repeat it.
+    let recorded = env::current_dir()
+        .ok()
+        .and_then(|dir| workspace::find_root(&dir))
+        .and_then(|root| Workspace::open(&root).ok())
+        .and_then(|workspace| worktree_files::recorded_prefix(&workspace).ok().flatten());
+    match config.branch_prefix_for(recorded.as_deref()) {
+        Ok(prefix) if prefix.source == PrefixSource::Workspace => {}
         Ok(prefix) if prefix.source == PrefixSource::None => {
             report.check(Check::Warn, prefix.describe());
         }

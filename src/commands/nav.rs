@@ -68,16 +68,77 @@ fn resolve(workspace: &Workspace, target: &str) -> Result<PathBuf> {
             .map(|repo| workspace.worktrees_dir().join(repo).join(target))
             .filter(|dir| dir.is_dir())
             .collect();
-        if let [only] = matches.as_slice() {
-            candidates.push(only.clone());
+        match matches.as_slice() {
+            [only] => candidates.push(only.clone()),
+            // Several repos have it: name each, rather than guess or suggest it again.
+            [_, _, ..] if !workspace.root.join(target).is_dir() => {
+                let names: Vec<String> = matches
+                    .iter()
+                    .map(|dir| {
+                        format!(
+                            "`{}`",
+                            workspace.relative(dir).trim_start_matches("worktrees/")
+                        )
+                    })
+                    .collect();
+                bail!(
+                    "'{target}' is a worktree in more than one repo: say which, {}",
+                    names.join(" or ")
+                );
+            }
+            _ => {}
         }
     }
-    match candidates.into_iter().find(|dir| dir.is_dir()) {
-        // Symlinks are followed: repos/ on another disk is a normal setup, and `wb cd`
-        // only prints a path.
-        Some(dir) => Ok(dir),
-        None => bail!(
-            "nothing to cd to at '{target}': not a repo, a <repo>/<worktree>, or a directory in the workspace"
-        ),
+    // Symlinks are followed: repos/ on another disk is a normal setup, and `wb cd` only
+    // prints a path.
+    if let Some(dir) = candidates.into_iter().find(|dir| dir.is_dir()) {
+        return Ok(dir);
     }
+    if let Some(name) = closest_target(workspace, target) {
+        bail!("nothing to cd to at '{target}'; did you mean `{name}`?");
+    }
+    bail!(
+        "nothing to cd to at '{target}': not a repo, a <repo>/<worktree>, or a directory in the workspace"
+    )
+}
+
+/// The repo or worktree `target` probably meant: the only name it starts, or one a typo
+/// or two away (one for a short name). Repos, `<repo>/<worktree>`, and bare worktree names.
+fn closest_target(workspace: &Workspace, target: &str) -> Option<String> {
+    let mut known = Vec::new();
+    for repo in workspace.cloned_repos().unwrap_or_default() {
+        if let Ok(entries) = std::fs::read_dir(workspace.worktrees_dir().join(&repo)) {
+            for entry in entries.filter_map(Result::ok) {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    let worktree = entry.file_name().to_string_lossy().into_owned();
+                    known.push(format!("{repo}/{worktree}"));
+                    known.push(worktree);
+                }
+            }
+        }
+        known.push(repo);
+    }
+    // Names go into an error message: only plain ones.
+    known.retain(|name| {
+        name.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+    });
+    known.sort();
+    known.dedup();
+    // What was typed didn't resolve, so suggesting it again would only fail again.
+    known.retain(|name| name != target);
+    let starts: Vec<&String> = known
+        .iter()
+        .filter(|name| name.starts_with(target))
+        .collect();
+    if let [only] = starts.as_slice() {
+        return Some((*only).clone());
+    }
+    let limit = if target.chars().count() <= 4 { 1 } else { 2 };
+    known
+        .into_iter()
+        .map(|name| (ui::distance(target, &name), name))
+        .filter(|(distance, _)| *distance <= limit)
+        .min()
+        .map(|(_, name)| name)
 }
