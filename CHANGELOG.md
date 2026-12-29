@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3](https://github.com/mujudev/workbay/compare/v0.3.2...v0.3.3)
+
+Released on 2026-12-29.
+
+### Added
+
+- one task across repos: the same branch in each, from one command
+- repos with no remote are shown as local only, and kept safe
+- wb repo new, for a repo that doesn't exist yet
+- the first sync of a cloned workspace says what it has agents do
+- re-trial fixes: clearer brief, doctor and template output
+- agent guidance for worktree sessions, inferred reasons, one argument name
+
+### Fixed
+
+- cross-repo polish from the trial: labelled output, the rest of the task in view
+- new-repo polish from the trial: fitting push hints, publishing all branches
+- re-trial polish: did-you-mean for wb cd, clearer messages, safer trust note
+- re-trial polish: agent guidance, shorter hints, fuller trust note
+- no borrowed branch prefixes, and the first push is spelled out
+
 ## [0.3.2](https://github.com/mujudev/workbay/compare/v0.3.1...v0.3.2)
 
 Released on 2026-12-29.
